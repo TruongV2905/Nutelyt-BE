@@ -1,0 +1,189 @@
+spring:
+  application:
+    name: nutelyt-be
+
+  # =========================
+  # Load .env
+  # =========================
+  config:
+    import: optional:file:.env[.properties]
+
+  # =========================
+  # Web Error
+  # =========================
+  web:
+    error:
+      include-message: always
+      include-binding-errors: always
+      include-path: always
+      include-stacktrace: never
+
+  # =========================
+  # MySQL
+  # =========================
+  datasource:
+    url: jdbc:mysql://${DB_HOST:localhost}:${DB_PORT:3306}/${DB_NAME:nutelyt}?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Ho_Chi_Minh&characterEncoding=UTF-8
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+
+    hikari:
+      pool-name: NutelytHikariPool
+      minimum-idle: 5
+      maximum-pool-size: 20
+      idle-timeout: 30000
+      connection-timeout: 30000
+      max-lifetime: 1800000
+
+  # =========================
+  # JPA / Hibernate
+  # =========================
+  jpa:
+    hibernate:
+      ddl-auto: update
+
+    open-in-view: false
+    show-sql: false
+
+    properties:
+      hibernate:
+        format_sql: true
+        jdbc:
+          time_zone: Asia/Ho_Chi_Minh
+
+  # =========================
+  # Redis
+  # =========================
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      username: ${REDIS_USERNAME:}
+      password: ${REDIS_PASSWORD:}
+      timeout: 5000ms
+
+      lettuce:
+        pool:
+          enabled: true
+          max-active: 16
+          max-idle: 8
+          min-idle: 2
+          max-wait: 5000ms
+
+  # =========================
+  # Jackson
+  # =========================
+  jackson:
+    time-zone: Asia/Ho_Chi_Minh
+    default-property-inclusion: non_null
+
+  # =========================
+  # Upload File
+  # =========================
+  servlet:
+    multipart:
+      enabled: true
+      max-file-size: 10MB
+      max-request-size: 20MB
+
+  # =========================
+  # DevTools
+  # =========================
+  devtools:
+    restart:
+      enabled: true
+
+
+# =========================
+# Server
+# =========================
+server:
+  port: ${SERVER_PORT:8080}
+
+  servlet:
+    context-path: /api
+
+
+# =========================
+# SpringDoc / Swagger
+# =========================
+springdoc:
+  api-docs:
+    enabled: true
+    path: /v3/api-docs
+
+  swagger-ui:
+    enabled: true
+    path: /swagger-ui.html
+
+  default-consumes-media-type: application/json
+  default-produces-media-type: application/json
+
+
+# =========================
+# Application Properties
+# =========================
+app:
+
+  # =========================
+  # Security / JWT
+  # =========================
+  security:
+    public-endpoints:
+      - "api/auth/**"
+      - "/swagger-ui/**"
+      - "/v3/api-docs/**"
+      - "/public/**"
+
+    jwt-secret: ${JWT_SECRET}
+
+    issuer: ${JWT_ISSUER:nutelyt-auth}
+
+    audiences:
+      - ${JWT_AUDIENCE:nutelyt-api}
+
+  # =========================
+  # CORS
+  # =========================
+  cors:
+    allowed-origins:
+      - http://localhost:5173
+      - http://localhost:3000
+
+    allowed-methods:
+      - GET
+      - POST
+      - PUT
+      - PATCH
+      - DELETE
+      - OPTIONS
+
+    allowed-headers:
+      - Authorization
+      - Content-Type
+      - Accept
+
+    exposed-headers:
+      - Authorization
+
+    allow-credentials: true
+    max-age: 3600
+
+
+# =========================
+# Logging
+# =========================
+logging:
+  level:
+    root: INFO
+
+    com.nqt.nutelyt_be: DEBUG
+
+    org.springframework.web: INFO
+    org.springframework.security: INFO
+
+    org.hibernate.SQL: INFO
+    org.hibernate.orm.jdbc.bind: INFO
+
+  pattern:
+    console: "%d{yyyy-MM-dd HH:mm:ss} - %msg%n"
