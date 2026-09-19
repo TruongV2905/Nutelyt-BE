@@ -1,5 +1,6 @@
 package com.nqt.nutelyt_be.validator;
 
+import com.nqt.nutelyt_be.constant.ErrorCode;
 import jakarta.validation.Constraint;
 import jakarta.validation.Payload;
 
@@ -18,7 +19,7 @@ public @interface EnumValidator {
 
     Class<? extends Enum<?>> enumClass();
 
-    String message() default "INVALID_ENUM";
+    String message() default ErrorCode.Key.INVALID_ENUM;
 
     Class<?>[] groups() default {};
 

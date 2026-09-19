@@ -1,15 +1,11 @@
 package com.nqt.nutelyt_be.config;
 
-
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.oauth2.core.OAuth2TokenValidator;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
-import org.springframework.security.oauth2.jwt.Jwt;
-import org.springframework.security.oauth2.jwt.JwtDecoder;
-import org.springframework.security.oauth2.jwt.JwtValidators;
-import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
+import org.springframework.security.oauth2.jwt.*;
 
 import javax.crypto.SecretKey;
 import javax.crypto.spec.SecretKeySpec;
@@ -24,35 +20,42 @@ public class JWTConfig {
     @Value("${app.security.issuer}")
     private String issuer;
 
-    @Bean
-    public JwtDecoder jwtDecoder() {
-
+    private SecretKey getSecretKey() {
         byte[] keyBytes =
                 Base64.getDecoder()
                         .decode(signerKey);
 
-        SecretKey key =
-                new SecretKeySpec(
-                        keyBytes,
-                        "HmacSHA512"
-                );
+        return new SecretKeySpec(
+                keyBytes,
+                "HmacSHA512"
+        );
+    }
+
+    @Bean
+    public JwtDecoder jwtDecoder() {
 
         NimbusJwtDecoder decoder =
                 NimbusJwtDecoder
-                        .withSecretKey(key)
+                        .withSecretKey(getSecretKey())
                         .macAlgorithm(MacAlgorithm.HS512)
                         .build();
 
         OAuth2TokenValidator<Jwt> validator =
-                JwtValidators
-                        .createDefaultWithIssuer(
-                                issuer
-                        );
+                JwtValidators.createDefaultWithIssuer(
+                        issuer
+                );
 
-        decoder.setJwtValidator(
-                validator
-        );
+        decoder.setJwtValidator(validator);
 
         return decoder;
+    }
+
+    @Bean
+    public JwtEncoder jwtEncoder() {
+
+        return NimbusJwtEncoder
+                .withSecretKey(getSecretKey())
+                .algorithm(MacAlgorithm.HS512)
+                .build();
     }
 }

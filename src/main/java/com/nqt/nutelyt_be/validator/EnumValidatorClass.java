@@ -13,8 +13,6 @@ public class EnumValidatorClass
 
     private Set<String> allowedValues;
 
-    private String allowedValuesMessage;
-
     @Override
     public void initialize(
             EnumValidator annotation
@@ -34,16 +32,6 @@ public class EnumValidatorClass
                                 Collectors.toUnmodifiableSet()
                         );
 
-        allowedValuesMessage =
-                Arrays.stream(
-                                annotation
-                                        .enumClass()
-                                        .getEnumConstants()
-                        )
-                        .map(Enum::name)
-                        .collect(
-                                Collectors.joining(", ")
-                        );
     }
 
     @Override
@@ -60,30 +48,9 @@ public class EnumValidatorClass
             return true;
         }
 
-        boolean valid =
-                allowedValues.contains(
-                        value.trim()
-                                .toUpperCase(Locale.ROOT)
-                );
-
-        if (valid) {
-            return true;
-        }
-
-        /*
-         * Tạo message:
-         *
-         * INVALID_ENUM|ACTIVE, INACTIVE, BANNED
-         */
-        context.disableDefaultConstraintViolation();
-
-        context
-                .buildConstraintViolationWithTemplate(
-                        "INVALID_ENUM|"
-                                + allowedValuesMessage
-                )
-                .addConstraintViolation();
-
-        return false;
+        return allowedValues.contains(
+                value.trim()
+                        .toUpperCase(Locale.ROOT)
+        );
     }
 }

@@ -1,7 +1,8 @@
 spring:
   application:
     name: nutelyt-be
-
+  main:
+    allow-circular-references: true #cho phép circular
   # =========================
   # Load .env
   # =========================
@@ -100,8 +101,6 @@ spring:
 server:
   port: ${SERVER_PORT:8080}
 
-  servlet:
-    context-path: /api
 
 
 # =========================
@@ -125,12 +124,22 @@ springdoc:
 # =========================
 app:
 
+  seed:
+    admin:
+      email: ${ADMIN_EMAIL:}
+      password: ${ADMIN_PASSWORD:}
+      full-name: ${ADMIN_FULL_NAME:Administrator}
+
   # =========================
   # Security / JWT
   # =========================
   security:
     public-endpoints:
-      - "api/auth/**"
+      - "/api/auth/**"
+      - "/api/diets/active"
+      - "/api/health-goals/active"
+      - "/api/medical-conditions/active"
+      - "/api/allergies/active"
       - "/swagger-ui/**"
       - "/v3/api-docs/**"
       - "/public/**"

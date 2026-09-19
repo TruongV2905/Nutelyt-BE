@@ -19,9 +19,23 @@ public enum ErrorCode {
     CONFLICT("Conflict", HttpStatus.CONFLICT),
     TOO_MANY_REQUESTS("Too many requests", HttpStatus.TOO_MANY_REQUESTS),
     SERVICE_UNAVAILABLE("Service unavailable", HttpStatus.SERVICE_UNAVAILABLE),
+    INVALID_ENUM("Invalid enum", HttpStatus.BAD_REQUEST),
+    INVALID_FORMAT("Invalid format", HttpStatus.BAD_REQUEST),
     UNCATEGORIZED_EXCEPTION("Internal server error", HttpStatus.INTERNAL_SERVER_ERROR);
 
     String message;
     HttpStatus status;
+
     public int getCode() { return status.value(); }
+
+    /** Jakarta Validation annotation attributes require compile-time String constants. */
+    public static final class Key {
+        public static final String VALIDATION_ERROR = "VALIDATION_ERROR";
+        public static final String DATA_INVALID = "DATA_INVALID";
+        public static final String INVALID_ENUM = "INVALID_ENUM";
+        public static final String INVALID_FORMAT = "INVALID_FORMAT";
+
+        private Key() {
+        }
+    }
 }
