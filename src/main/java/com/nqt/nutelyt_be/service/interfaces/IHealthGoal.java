@@ -7,6 +7,7 @@ import com.nqt.nutelyt_be.model.response.HealthGoalResponse;
 import com.nqt.nutelyt_be.model.response.PageResponse;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.util.List;
 import java.util.UUID;
 
 public interface IHealthGoal {
@@ -16,7 +17,11 @@ public interface IHealthGoal {
 
     PageResponse<HealthGoalResponse> getAll(PageRequest request);
 
+    List<HealthGoalResponse> getActive();
+
     HealthGoalResponse update(UUID id, HealthGoalRequest request);
+
+    HealthGoalResponse updateStatus(UUID id, boolean active);
 
     void delete(UUID id);
 

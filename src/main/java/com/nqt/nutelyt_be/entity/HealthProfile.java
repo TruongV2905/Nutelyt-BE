@@ -11,6 +11,8 @@ import org.hibernate.annotations.UuidGenerator;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.Period;
+import java.util.LinkedHashSet;
+import java.util.Set;
 import java.util.UUID;
 
 @Entity
@@ -44,6 +46,23 @@ public class HealthProfile {
 
     @Enumerated(EnumType.STRING)
     ActivityLevel activityLevel;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "diet_id")
+    Diet diet;
+
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "health_goal_id", nullable = false)
+    HealthGoal healthGoal;
+
+    @ManyToMany(fetch = FetchType.LAZY)
+    @JoinTable(
+            name = "health_profile_medical_conditions",
+            joinColumns = @JoinColumn(name = "health_profile_id"),
+            inverseJoinColumns = @JoinColumn(name = "medical_condition_id")
+    )
+    @Builder.Default
+    Set<MedicalCondition> medicalConditions = new LinkedHashSet<>();
 
     @OneToOne(fetch = FetchType.LAZY)
     @JoinColumn(

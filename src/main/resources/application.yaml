@@ -130,6 +130,9 @@ app:
   security:
     public-endpoints:
       - "/api/auth/**"
+      - "/api/diets/active"
+      - "/api/health-goals/active"
+      - "/api/medical-conditions/active"
       - "/swagger-ui/**"
       - "/v3/api-docs/**"
       - "/public/**"

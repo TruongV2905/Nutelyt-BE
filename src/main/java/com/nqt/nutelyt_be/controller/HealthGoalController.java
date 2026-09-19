@@ -2,6 +2,7 @@ package com.nqt.nutelyt_be.controller;
 
 import com.nqt.nutelyt_be.model.request.HealthGoalRequest;
 import com.nqt.nutelyt_be.model.request.PageRequest;
+import com.nqt.nutelyt_be.model.request.CatalogStatusRequest;
 import com.nqt.nutelyt_be.model.response.APIResponse;
 import com.nqt.nutelyt_be.model.response.HealthGoalImportResponse;
 import com.nqt.nutelyt_be.model.response.HealthGoalResponse;
@@ -23,10 +24,10 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.util.UUID;
+import java.util.List;
 
 @RestController
 @RequestMapping("/api/health-goals")
-@SecurityRequirement(name = "api")
 @Tag(
         name = "Health Goals",
         description = "APIs for browsing and administering the health-goal catalog"
@@ -42,6 +43,7 @@ public class HealthGoalController {
     )
     @PostMapping
     @PreAuthorize("hasRole('ADMIN')")
+    @SecurityRequirement(name = "api")
     public ResponseEntity<APIResponse<HealthGoalResponse>> create(@RequestBody @Valid HealthGoalRequest request) {
         HealthGoalResponse response = healthGoalService.create(request);
         return ResponseEntity.status(201)
@@ -53,6 +55,7 @@ public class HealthGoalController {
             description = "Returns one health-goal catalog entry by its identifier"
     )
     @GetMapping("/{id}")
+    @SecurityRequirement(name = "api")
     public ResponseEntity<APIResponse<HealthGoalResponse>> getById(
             @Parameter(description = "Health-goal identifier", required = true)
             @PathVariable UUID id
@@ -66,6 +69,7 @@ public class HealthGoalController {
             description = "Returns a paginated and sorted list of health-goal catalog entries"
     )
     @GetMapping
+    @SecurityRequirement(name = "api")
     public ResponseEntity<APIResponse<PageResponse<HealthGoalResponse>>> getAll(
             @ParameterObject @ModelAttribute PageRequest request
     ) {
@@ -74,11 +78,22 @@ public class HealthGoalController {
     }
 
     @Operation(
+            summary = "List active health goals",
+            description = "Returns active health goals that can be selected during public registration"
+    )
+    @GetMapping("/active")
+    public ResponseEntity<APIResponse<List<HealthGoalResponse>>> getActive() {
+        List<HealthGoalResponse> response = healthGoalService.getActive();
+        return ResponseEntity.ok(APIResponse.response(200, "get active health goals successfully", response, true));
+    }
+
+    @Operation(
             summary = "Update a health goal",
             description = "Updates an existing health-goal catalog entry. ADMIN role is required"
     )
     @PutMapping("/{id}")
     @PreAuthorize("hasRole('ADMIN')")
+    @SecurityRequirement(name = "api")
     public ResponseEntity<APIResponse<HealthGoalResponse>> update(
             @Parameter(description = "Health-goal identifier", required = true)
             @PathVariable UUID id,
@@ -89,11 +104,28 @@ public class HealthGoalController {
     }
 
     @Operation(
+            summary = "Change health-goal status",
+            description = "Activates or deactivates a health-goal catalog entry. ADMIN role is required"
+    )
+    @PatchMapping("/{id}/status")
+    @PreAuthorize("hasRole('ADMIN')")
+    @SecurityRequirement(name = "api")
+    public ResponseEntity<APIResponse<HealthGoalResponse>> updateStatus(
+            @Parameter(description = "Health-goal identifier", required = true)
+            @PathVariable UUID id,
+            @RequestBody @Valid CatalogStatusRequest request
+    ) {
+        HealthGoalResponse response = healthGoalService.updateStatus(id, request.getIsActive());
+        return ResponseEntity.ok(APIResponse.response(200, "update health-goal status successfully", response, true));
+    }
+
+    @Operation(
             summary = "Delete a health goal",
             description = "Deletes a health-goal catalog entry. ADMIN role is required"
     )
     @DeleteMapping("/{id}")
     @PreAuthorize("hasRole('ADMIN')")
+    @SecurityRequirement(name = "api")
     public ResponseEntity<APIResponse<Object>> delete(
             @Parameter(description = "Health-goal identifier", required = true)
             @PathVariable UUID id
@@ -108,6 +140,7 @@ public class HealthGoalController {
     )
     @PostMapping(value = "/import", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @PreAuthorize("hasRole('ADMIN')")
+    @SecurityRequirement(name = "api")
     public ResponseEntity<APIResponse<HealthGoalImportResponse>> importExcel(
             @Parameter(
                     description = "Excel file containing the required health-goal headers and data rows",

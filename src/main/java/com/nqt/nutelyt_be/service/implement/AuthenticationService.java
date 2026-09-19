@@ -1,9 +1,13 @@
 package com.nqt.nutelyt_be.service.implement;
 
 import com.nqt.nutelyt_be.constant.ErrorCode;
+import com.nqt.nutelyt_be.constant.ActivityLevel;
 import com.nqt.nutelyt_be.constant.Role;
 import com.nqt.nutelyt_be.constant.UserStatus;
+import com.nqt.nutelyt_be.entity.Diet;
+import com.nqt.nutelyt_be.entity.HealthGoal;
 import com.nqt.nutelyt_be.entity.HealthProfile;
+import com.nqt.nutelyt_be.entity.MedicalCondition;
 import com.nqt.nutelyt_be.entity.User;
 import com.nqt.nutelyt_be.exception.GlobalException;
 import com.nqt.nutelyt_be.mapper.UserMapper;
@@ -11,6 +15,9 @@ import com.nqt.nutelyt_be.model.request.LoginRequest;
 import com.nqt.nutelyt_be.model.request.RegisterRequest;
 import com.nqt.nutelyt_be.model.response.UserResponse;
 import com.nqt.nutelyt_be.repository.UserRepository;
+import com.nqt.nutelyt_be.repository.DietRepository;
+import com.nqt.nutelyt_be.repository.HealthGoalRepository;
+import com.nqt.nutelyt_be.repository.MedicalConditionRepository;
 import com.nqt.nutelyt_be.service.interfaces.IAuthentication;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -23,6 +30,13 @@ import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.security.config.annotation.authentication.configuration.AuthenticationConfiguration;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.util.UUID;
 
 @Service
 @RequiredArgsConstructor
@@ -33,6 +47,9 @@ public class AuthenticationService  implements UserDetailsService, IAuthenticati
     PasswordEncoder passwordEncoder;
     AuthenticationConfiguration authenticationConfiguration;
     TokenService tokenService;
+    DietRepository dietRepository;
+    HealthGoalRepository healthGoalRepository;
+    MedicalConditionRepository medicalConditionRepository;
 
     @Override
     public UserResponse login(@Valid LoginRequest request) {
@@ -75,6 +92,7 @@ public class AuthenticationService  implements UserDetailsService, IAuthenticati
     }
 
     @Override
+    @Transactional
     public UserResponse register(@Valid RegisterRequest request) {
         if (userRepository.existsByPhone(request.getPhone())) {
             throw new GlobalException(ErrorCode.CONFLICT, "phone is already in use");
@@ -86,9 +104,21 @@ public class AuthenticationService  implements UserDetailsService, IAuthenticati
         entity.setRole(Role.CLIENT);
         entity.setStatus(UserStatus.ACTIVE);
         entity.setPassword(passwordEncoder.encode(request.getPassword()));
+
+        Diet diet = resolveOptionalDiet(request.getDietId());
+        HealthGoal healthGoal = healthGoalRepository.findByIdAndIsActiveTrue(request.getHealthGoalId())
+                .orElseThrow(() -> invalidSelection("health goal"));
+        List<MedicalCondition> medicalConditions = resolveOptionalMedicalConditions(
+                request.getMedicalConditionIds()
+        );
+
         HealthProfile healthProfile = HealthProfile.builder()
                 .heightCm(request.getHeightCm())
                 .weightKg(request.getWeightKg())
+                .activityLevel(ActivityLevel.valueOf(request.getActivityLevel().trim().toUpperCase(Locale.ROOT)))
+                .diet(diet)
+                .healthGoal(healthGoal)
+                .medicalConditions(new LinkedHashSet<>(medicalConditions))
                 .user(entity)
                 .build();
         entity.setHealthProfile(healthProfile);
@@ -105,5 +135,28 @@ public class AuthenticationService  implements UserDetailsService, IAuthenticati
             throw new UsernameNotFoundException("User not found");
         }
         return user;
+    }
+
+    private GlobalException invalidSelection(String name) {
+        return new GlobalException(ErrorCode.DATA_INVALID, name + " is invalid or inactive");
+    }
+
+    private Diet resolveOptionalDiet(UUID id) {
+        if (id == null) {
+            return null;
+        }
+        return dietRepository.findByIdAndIsActiveTrue(id)
+                .orElseThrow(() -> invalidSelection("diet"));
+    }
+
+    private List<MedicalCondition> resolveOptionalMedicalConditions(Set<UUID> ids) {
+        if (ids == null || ids.isEmpty()) {
+            return List.of();
+        }
+        List<MedicalCondition> conditions = medicalConditionRepository.findAllByIdInAndIsActiveTrue(ids);
+        if (conditions.size() != ids.size()) {
+            throw invalidSelection("one or more medical conditions");
+        }
+        return conditions;
     }
 }
