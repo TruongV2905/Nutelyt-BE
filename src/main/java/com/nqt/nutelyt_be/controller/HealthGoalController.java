@@ -3,6 +3,7 @@ package com.nqt.nutelyt_be.controller;
 import com.nqt.nutelyt_be.model.request.HealthGoalRequest;
 import com.nqt.nutelyt_be.model.request.PageRequest;
 import com.nqt.nutelyt_be.model.request.CatalogStatusRequest;
+import com.nqt.nutelyt_be.model.request.ExcelImportRequest;
 import com.nqt.nutelyt_be.model.response.APIResponse;
 import com.nqt.nutelyt_be.model.response.HealthGoalImportResponse;
 import com.nqt.nutelyt_be.model.response.HealthGoalResponse;
@@ -136,7 +137,7 @@ public class HealthGoalController {
 
     @Operation(
             summary = "Import health goals from Excel",
-            description = "Validates and imports health-goal entries from an .xlsx or .xls file. ADMIN role is required"
+            description = "Validates and imports health-goal entries from the selected sheet of an .xlsx or .xls file. sheetNumber starts at 1 and defaults to 1. ADMIN role is required"
     )
     @PostMapping(value = "/import", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @PreAuthorize("hasRole('ADMIN')")
@@ -146,9 +147,10 @@ public class HealthGoalController {
                     description = "Excel file containing the required health-goal headers and data rows",
                     required = true
             )
-            @RequestPart("file") MultipartFile file
+            @RequestPart("file") MultipartFile file,
+            @ParameterObject @ModelAttribute @Valid ExcelImportRequest request
     ) {
-        HealthGoalImportResponse response = healthGoalService.importExcel(file);
+        HealthGoalImportResponse response = healthGoalService.importExcel(file, request.getSheetNumber());
         return ResponseEntity.ok(APIResponse.response(200, "import health goals successfully", response, true));
     }
 }

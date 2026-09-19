@@ -349,7 +349,8 @@ Quy ước cho các utility hiện tại:
 
 - `PageUtil` chỉ dùng `model.request.PageRequest` và `constant.SortDirection` của project; không phụ thuộc kiểu phân trang hoặc sort nội bộ của Hibernate.
 - Service phải truyền sort field phù hợp với entity khi sort mặc định của request không tồn tại trong domain đó.
-- `ExcelUtil` chịu trách nhiệm kiểm tra file `.xlsx`/`.xls`, mở workbook đầu tiên, chuẩn hóa header, evaluate formula và duyệt các data row.
+- `ExcelUtil` chịu trách nhiệm kiểm tra file `.xlsx`/`.xls`, mở workbook, chọn sheet theo `sheetNumber` (đếm từ 1, mặc định 1), chuẩn hóa header, evaluate formula và duyệt các data row của sheet được chọn.
+- Endpoint import nhận `ExcelImportRequest` qua `@ParameterObject @ModelAttribute @Valid`; DTO giữ `sheetNumber` mặc định 1 và validate tối thiểu 1. Service truyền số sheet xuống `ExcelUtil.readExcel(file, sheetNumber, requiredHeaders, mapper)`; utility kiểm tra giới hạn tổng số sheet. Overload cũ không có số sheet vẫn đọc sheet đầu tiên.
 - Domain service khai báo danh sách header bắt buộc rồi truyền một `ExcelRowMapper<T>` cho `ExcelUtil.readExcel(...)`.
 - Mapper row được phép trả `null` để bỏ qua dòng trống.
 - Lỗi cấu trúc/đọc file phải dùng `GlobalException(ErrorCode.DATA_INVALID, message)`; không để exception của Apache POI lộ trực tiếp ra API.
@@ -714,6 +715,7 @@ AI phải:
 - Ưu tiên constructor injection
 - Không dùng field injection
 - Không tạo code trùng chức năng với component đã tồn tại
+- Khi sửa hoặc nâng cấp chức năng, cập nhật tài liệu `.md` liên quan trong cùng thay đổi: quy tắc nghiệp vụ/API và ví dụ ở health-domain guide, quy ước kỹ thuật dùng chung ở source-structure guide. Giữ mô tả cũ nhất quán với hành vi mới.
 
 ---
 

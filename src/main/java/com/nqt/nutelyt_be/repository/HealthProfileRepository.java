@@ -13,6 +13,8 @@ public interface HealthProfileRepository extends JpaRepository<HealthProfile, UU
     @EntityGraph(attributePaths = {"diet", "healthGoal", "medicalConditions"})
     Optional<HealthProfile> findByUserId(UUID userId);
 
+    boolean existsByAllergiesId(UUID allergyId);
+
     boolean existsByDietId(UUID dietId);
 
     boolean existsByHealthGoalId(UUID healthGoalId);

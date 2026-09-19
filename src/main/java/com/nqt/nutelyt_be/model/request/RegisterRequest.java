@@ -1,6 +1,7 @@
 package com.nqt.nutelyt_be.model.request;
 
 import com.nqt.nutelyt_be.constant.ErrorCode;
+import io.swagger.v3.oas.annotations.media.Schema;
 import com.nqt.nutelyt_be.constant.Gender;
 import com.nqt.nutelyt_be.constant.ActivityLevel;
 import com.nqt.nutelyt_be.validator.EnumValidator;
@@ -61,6 +62,22 @@ public class RegisterRequest {
     @NotBlank(message = ErrorCode.Key.VALIDATION_ERROR)
     @EnumValidator(enumClass = ActivityLevel.class)
     String activityLevel;
+
+
+    @Builder.Default
+    @Schema(
+            description = "Optional active allergy IDs. Omit, use null or [] for no allergies",
+            requiredMode = Schema.RequiredMode.NOT_REQUIRED)
+    Set<@NotNull(message = ErrorCode.Key.DATA_INVALID) UUID> allergyIds = new LinkedHashSet<>();
+
+    @jakarta.validation.constraints.Size(max = 50, message = ErrorCode.Key.DATA_INVALID)
+    @Builder.Default
+    @Schema(
+            description = "Optional private allergy names. Omit, use null or [] for no custom allergies",
+            requiredMode = Schema.RequiredMode.NOT_REQUIRED)
+    Set<@NotBlank(message = ErrorCode.Key.DATA_INVALID)
+            @jakarta.validation.constraints.Size(max = 100, message = ErrorCode.Key.DATA_INVALID)
+            String> customAllergies = new LinkedHashSet<>();
 
     UUID dietId;
 

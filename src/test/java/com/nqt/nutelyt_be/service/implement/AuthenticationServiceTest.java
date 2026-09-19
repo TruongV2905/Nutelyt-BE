@@ -1,6 +1,8 @@
 package com.nqt.nutelyt_be.service.implement;
 
 import com.nqt.nutelyt_be.constant.ActivityLevel;
+import com.nqt.nutelyt_be.entity.Allergy;
+import com.nqt.nutelyt_be.repository.AllergyRepository;
 import com.nqt.nutelyt_be.constant.Role;
 import com.nqt.nutelyt_be.constant.UserStatus;
 import com.nqt.nutelyt_be.entity.Diet;
@@ -45,6 +47,8 @@ class AuthenticationServiceTest {
     private final DietRepository dietRepository = mock(DietRepository.class);
     private final HealthGoalRepository healthGoalRepository = mock(HealthGoalRepository.class);
     private final MedicalConditionRepository medicalConditionRepository = mock(MedicalConditionRepository.class);
+    private final AllergyRepository allergyRepository =
+            mock(AllergyRepository.class);
     private final AuthenticationService service = new AuthenticationService(
             userMapper,
             userRepository,
@@ -53,7 +57,8 @@ class AuthenticationServiceTest {
             tokenService,
             dietRepository,
             healthGoalRepository,
-            medicalConditionRepository
+            medicalConditionRepository,
+            new AllergySelectionService(allergyRepository)
     );
 
     @Test
@@ -61,6 +66,9 @@ class AuthenticationServiceTest {
         UUID dietId = UUID.randomUUID();
         UUID healthGoalId = UUID.randomUUID();
         UUID medicalConditionId = UUID.randomUUID();
+        UUID allergyId = UUID.randomUUID();
+        var allergy = Allergy.builder().id(allergyId).isActive(true).build();
+        when(allergyRepository.findAllByIdInAndIsActiveTrue(Set.of(allergyId))).thenReturn(List.of(allergy));
         RegisterRequest request = RegisterRequest.builder()
                 .email("client@example.com")
                 .phone("0912345678")
@@ -71,6 +79,8 @@ class AuthenticationServiceTest {
                 .dietId(dietId)
                 .healthGoalId(healthGoalId)
                 .medicalConditionIds(Set.of(medicalConditionId))
+                .allergyIds(Set.of(allergyId))
+                .customAllergies(Set.of(" Pollen "))
                 .build();
         User entity = User.builder().build();
         UserResponse mappedResponse = new UserResponse();
@@ -106,6 +116,8 @@ class AuthenticationServiceTest {
         assertSame(diet, entity.getHealthProfile().getDiet());
         assertSame(healthGoal, entity.getHealthProfile().getHealthGoal());
         assertEquals(Set.of(medicalCondition), entity.getHealthProfile().getMedicalConditions());
+        assertEquals(Set.of(allergy), entity.getHealthProfile().getAllergies());
+        assertEquals(Set.of("Pollen"), entity.getHealthProfile().getCustomAllergies());
         verify(userRepository).save(entity);
     }
 
@@ -136,6 +148,9 @@ class AuthenticationServiceTest {
         assertSame(healthGoal, entity.getHealthProfile().getHealthGoal());
         assertNull(entity.getHealthProfile().getDiet());
         assertEquals(Set.of(), entity.getHealthProfile().getMedicalConditions());
+        assertEquals(Set.of(), entity.getHealthProfile().getAllergies());
+        assertEquals(Set.of(), entity.getHealthProfile().getCustomAllergies());
+        verify(allergyRepository, never()).findAllByIdInAndIsActiveTrue(any());
         verify(dietRepository, never()).findByIdAndIsActiveTrue(any());
         verify(medicalConditionRepository, never()).findAllByIdInAndIsActiveTrue(any());
     }

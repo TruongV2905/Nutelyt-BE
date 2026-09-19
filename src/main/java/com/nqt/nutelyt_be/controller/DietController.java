@@ -1,6 +1,7 @@
 package com.nqt.nutelyt_be.controller;
 
 import com.nqt.nutelyt_be.model.request.CatalogStatusRequest;
+import com.nqt.nutelyt_be.model.request.ExcelImportRequest;
 import com.nqt.nutelyt_be.model.request.DietRequest;
 import com.nqt.nutelyt_be.model.request.PageRequest;
 import com.nqt.nutelyt_be.model.response.APIResponse;
@@ -124,16 +125,17 @@ public class DietController {
 
     @Operation(
             summary = "Import diets from Excel",
-            description = "Validates and imports diet entries from an .xlsx or .xls file. ADMIN role is required"
+            description = "Validates and imports diet entries from the selected sheet of an .xlsx or .xls file. sheetNumber starts at 1 and defaults to 1. ADMIN role is required"
     )
     @PostMapping(value = "/import", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @PreAuthorize("hasRole('ADMIN')")
     @SecurityRequirement(name = "api")
     public ResponseEntity<APIResponse<DietImportResponse>> importExcel(
             @Parameter(description = "Excel file containing diet headers and data rows", required = true)
-            @RequestPart("file") MultipartFile file
+            @RequestPart("file") MultipartFile file,
+            @ParameterObject @ModelAttribute @Valid ExcelImportRequest request
     ) {
-        DietImportResponse response = dietService.importExcel(file);
+        DietImportResponse response = dietService.importExcel(file, request.getSheetNumber());
         return ResponseEntity.ok(APIResponse.response(200, "import diets successfully", response, true));
     }
 }

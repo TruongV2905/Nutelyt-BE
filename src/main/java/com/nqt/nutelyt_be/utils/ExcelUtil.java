@@ -88,7 +88,19 @@ public final class ExcelUtil {
             Collection<String> requiredHeaders,
             ExcelRowMapper<T> mapper
     ) {
+        return readExcel(file, 1, requiredHeaders, mapper);
+    }
+
+    public static <T> List<T> readExcel(
+            MultipartFile file,
+            int sheetNumber,
+            Collection<String> requiredHeaders,
+            ExcelRowMapper<T> mapper
+    ) {
         validateExcelFile(file);
+        if (sheetNumber < 1) {
+            throw invalidFile("sheetNumber must be at least 1");
+        }
 
         try (InputStream inputStream = file.getInputStream();
              Workbook workbook = WorkbookFactory.create(inputStream)) {
@@ -96,7 +108,10 @@ public final class ExcelUtil {
                 throw invalidFile("Excel file does not contain a sheet");
             }
 
-            Sheet sheet = workbook.getSheetAt(0);
+            if (sheetNumber > workbook.getNumberOfSheets()) {
+                throw invalidFile("sheetNumber exceeds workbook sheet count: " + workbook.getNumberOfSheets());
+            }
+            Sheet sheet = workbook.getSheetAt(sheetNumber - 1);
             FormulaEvaluator evaluator = workbook.getCreationHelper().createFormulaEvaluator();
             DataFormatter formatter = new DataFormatter(Locale.ROOT) {
                 @Override

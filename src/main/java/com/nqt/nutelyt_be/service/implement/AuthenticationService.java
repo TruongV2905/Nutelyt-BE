@@ -50,6 +50,7 @@ public class AuthenticationService  implements UserDetailsService, IAuthenticati
     DietRepository dietRepository;
     HealthGoalRepository healthGoalRepository;
     MedicalConditionRepository medicalConditionRepository;
+    AllergySelectionService allergySelectionService;
 
     @Override
     public UserResponse login(@Valid LoginRequest request) {
@@ -119,6 +120,8 @@ public class AuthenticationService  implements UserDetailsService, IAuthenticati
                 .diet(diet)
                 .healthGoal(healthGoal)
                 .medicalConditions(new LinkedHashSet<>(medicalConditions))
+                .allergies(allergySelectionService.resolveActive(request.getAllergyIds()))
+                .customAllergies(allergySelectionService.normalizeCustom(request.getCustomAllergies()))
                 .user(entity)
                 .build();
         entity.setHealthProfile(healthProfile);

@@ -26,4 +26,6 @@ public interface IHealthGoal {
     void delete(UUID id);
 
     HealthGoalImportResponse importExcel(MultipartFile file);
+
+    HealthGoalImportResponse importExcel(MultipartFile file, int sheetNumber);
 }

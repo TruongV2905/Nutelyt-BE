@@ -29,6 +29,8 @@ public class HealthProfileResponse {
     DietResponse diet;
     HealthGoalResponse healthGoal;
     Set<MedicalConditionResponse> medicalConditions;
+    Set<AllergyResponse> allergies;
+    Set<String> customAllergies;
     LocalDateTime createdAt;
     LocalDateTime updatedAt;
 }

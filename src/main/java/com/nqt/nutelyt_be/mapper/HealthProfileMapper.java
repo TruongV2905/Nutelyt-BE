@@ -8,7 +8,7 @@ import org.mapstruct.Mapper;
 @Mapper(
         componentModel = "spring",
         injectionStrategy = InjectionStrategy.CONSTRUCTOR,
-        uses = {DietMapper.class, HealthGoalMapper.class, MedicalConditionMapper.class}
+        uses = {DietMapper.class, HealthGoalMapper.class, MedicalConditionMapper.class, AllergyMapper.class}
 )
 public interface HealthProfileMapper {
     HealthProfileResponse toResponse(HealthProfile healthProfile);

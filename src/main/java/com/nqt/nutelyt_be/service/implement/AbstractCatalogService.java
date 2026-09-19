@@ -128,8 +128,8 @@ public abstract class AbstractCatalogService<
         repository.delete(entity);
     }
 
-    protected ImportResult importCatalog(MultipartFile file) {
-        List<Q> requests = readImportFile(file);
+    protected ImportResult importCatalog(MultipartFile file, int sheetNumber) {
+        List<Q> requests = readImportFile(file, sheetNumber);
         validateExistingCodes(requests);
 
         List<E> entities = requests.stream()
@@ -164,10 +164,11 @@ public abstract class AbstractCatalogService<
                 .orElseThrow(() -> new GlobalException(ErrorCode.NOT_FOUND, catalogName() + " not found"));
     }
 
-    private List<Q> readImportFile(MultipartFile file) {
+    private List<Q> readImportFile(MultipartFile file, int sheetNumber) {
         Set<String> fileCodes = new HashSet<>();
         List<Q> requests = ExcelUtil.readExcel(
                 file,
+                sheetNumber,
                 IMPORT_HEADERS,
                 (row, formatter, headerMap) -> {
                     if (isBlankRow(row, formatter, headerMap)) {

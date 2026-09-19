@@ -64,6 +64,22 @@ public class HealthProfile {
     @Builder.Default
     Set<MedicalCondition> medicalConditions = new LinkedHashSet<>();
 
+    @ManyToMany(fetch = FetchType.LAZY)
+    @JoinTable(
+            name = "health_profile_allergies",
+            joinColumns = @JoinColumn(name = "health_profile_id"),
+            inverseJoinColumns = @JoinColumn(name = "allergy_id")
+    )
+    @Builder.Default
+    Set<Allergy> allergies = new LinkedHashSet<>();
+
+    @ElementCollection(fetch = FetchType.LAZY)
+    @CollectionTable(name = "health_profile_custom_allergies",
+            joinColumns = @JoinColumn(name = "health_profile_id"))
+    @Column(name = "name", nullable = false, length = 100)
+    @Builder.Default
+    Set<String> customAllergies = new LinkedHashSet<>();
+
     @OneToOne(fetch = FetchType.LAZY)
     @JoinColumn(
             name = "user_id",

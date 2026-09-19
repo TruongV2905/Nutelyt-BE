@@ -36,7 +36,13 @@ public class HealthGoalService
     @Override
     @Transactional
     public HealthGoalImportResponse importExcel(MultipartFile file) {
-        ImportResult result = importCatalog(file);
+        return importExcel(file, 1);
+    }
+
+    @Override
+    @Transactional
+    public HealthGoalImportResponse importExcel(MultipartFile file, int sheetNumber) {
+        ImportResult result = importCatalog(file, sheetNumber);
         return HealthGoalImportResponse.builder()
                 .totalRows(result.totalRows())
                 .importedCount(result.importedCount())

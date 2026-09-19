@@ -9,6 +9,7 @@ import com.nqt.nutelyt_be.entity.MedicalCondition;
 import com.nqt.nutelyt_be.exception.GlobalException;
 import com.nqt.nutelyt_be.mapper.HealthProfileMapper;
 import com.nqt.nutelyt_be.model.request.HealthProfileRequest;
+import com.nqt.nutelyt_be.model.request.ProfileAllergiesRequest;
 import com.nqt.nutelyt_be.model.response.HealthProfileResponse;
 import com.nqt.nutelyt_be.repository.DietRepository;
 import com.nqt.nutelyt_be.repository.HealthGoalRepository;
@@ -35,6 +36,7 @@ public class HealthProfileService implements IHealthProfile {
     DietRepository dietRepository;
     HealthGoalRepository healthGoalRepository;
     MedicalConditionRepository medicalConditionRepository;
+    AllergySelectionService allergySelectionService;
     HealthProfileMapper healthProfileMapper;
 
     @Override
@@ -53,6 +55,8 @@ public class HealthProfileService implements IHealthProfile {
         profile.setDiet(resolveOptionalDiet(request.getDietId()));
         profile.setHealthGoal(requireActiveHealthGoal(request.getHealthGoalId()));
         profile.setMedicalConditions(resolveActiveMedicalConditions(request.getMedicalConditionIds()));
+        profile.setAllergies(allergySelectionService.resolveActive(request.getAllergyIds()));
+        profile.setCustomAllergies(allergySelectionService.normalizeCustom(request.getCustomAllergies()));
         return saveAndMap(profile);
     }
 
@@ -100,6 +104,19 @@ public class HealthProfileService implements IHealthProfile {
         if (!removed) {
             throw new GlobalException(ErrorCode.NOT_FOUND, "medical condition is not assigned to this profile");
         }
+        return saveAndMap(profile);
+    }
+
+    @Override
+    @Transactional
+    public HealthProfileResponse updateAllergies(String subject, ProfileAllergiesRequest request) {
+        HealthProfile profile = findBySubject(subject);
+        var allergies = allergySelectionService.resolveActive(request.getAllergyIds());
+        var customAllergies = allergySelectionService.normalizeCustom(request.getCustomAllergies());
+        profile.getAllergies().clear();
+        profile.getAllergies().addAll(allergies);
+        profile.getCustomAllergies().clear();
+        profile.getCustomAllergies().addAll(customAllergies);
         return saveAndMap(profile);
     }
 

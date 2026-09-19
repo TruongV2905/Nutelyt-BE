@@ -36,7 +36,13 @@ public class MedicalConditionService
     @Override
     @Transactional
     public MedicalConditionImportResponse importExcel(MultipartFile file) {
-        ImportResult result = importCatalog(file);
+        return importExcel(file, 1);
+    }
+
+    @Override
+    @Transactional
+    public MedicalConditionImportResponse importExcel(MultipartFile file, int sheetNumber) {
+        ImportResult result = importCatalog(file, sheetNumber);
         return MedicalConditionImportResponse.builder()
                 .totalRows(result.totalRows())
                 .importedCount(result.importedCount())

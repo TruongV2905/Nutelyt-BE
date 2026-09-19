@@ -1,6 +1,7 @@
 package com.nqt.nutelyt_be.controller;
 
 import com.nqt.nutelyt_be.model.request.HealthProfileRequest;
+import com.nqt.nutelyt_be.model.request.ProfileAllergiesRequest;
 import com.nqt.nutelyt_be.model.response.APIResponse;
 import com.nqt.nutelyt_be.model.response.HealthProfileResponse;
 import com.nqt.nutelyt_be.service.interfaces.IHealthProfile;
@@ -38,8 +39,21 @@ public class HealthProfileController {
     IHealthProfile healthProfileService;
 
     @Operation(
+            summary = "Update my allergies",
+            description = "Replaces selected active allergies and private custom allergy names for the authenticated user. Empty or omitted lists clear the corresponding selections"
+    )
+    @PutMapping("/me/allergies")
+    public ResponseEntity<APIResponse<HealthProfileResponse>> updateAllergies(
+            Principal principal,
+            @RequestBody @Valid ProfileAllergiesRequest request
+    ) {
+        HealthProfileResponse response = healthProfileService.updateAllergies(principal.getName(), request);
+        return ResponseEntity.ok(APIResponse.response(200, "update profile allergies successfully", response, true));
+    }
+
+    @Operation(
             summary = "Get my health profile",
-            description = "Returns metrics, diet, health goal and medical conditions for the authenticated user"
+            description = "Returns metrics, diet, health goal, medical conditions and allergies for the authenticated user"
     )
     @GetMapping("/me")
     public ResponseEntity<APIResponse<HealthProfileResponse>> getCurrent(Principal principal) {
@@ -49,7 +63,7 @@ public class HealthProfileController {
 
     @Operation(
             summary = "Update my health status",
-            description = "Atomically replaces metrics, activity level, diet, health goal and medical conditions"
+            description = "Atomically replaces metrics, activity level, diet, health goal, medical conditions and allergies"
     )
     @PutMapping("/me/status")
     public ResponseEntity<APIResponse<HealthProfileResponse>> updateStatus(

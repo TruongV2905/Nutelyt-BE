@@ -26,4 +26,6 @@ public interface IMedicalCondition {
     void delete(UUID id);
 
     MedicalConditionImportResponse importExcel(MultipartFile file);
+
+    MedicalConditionImportResponse importExcel(MultipartFile file, int sheetNumber);
 }

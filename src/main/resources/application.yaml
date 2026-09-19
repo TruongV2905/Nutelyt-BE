@@ -124,6 +124,12 @@ springdoc:
 # =========================
 app:
 
+  seed:
+    admin:
+      email: ${ADMIN_EMAIL:}
+      password: ${ADMIN_PASSWORD:}
+      full-name: ${ADMIN_FULL_NAME:Administrator}
+
   # =========================
   # Security / JWT
   # =========================
@@ -133,6 +139,7 @@ app:
       - "/api/diets/active"
       - "/api/health-goals/active"
       - "/api/medical-conditions/active"
+      - "/api/allergies/active"
       - "/swagger-ui/**"
       - "/v3/api-docs/**"
       - "/public/**"

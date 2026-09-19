@@ -26,4 +26,6 @@ public interface IDiet {
     void delete(UUID id);
 
     DietImportResponse importExcel(MultipartFile file);
+
+    DietImportResponse importExcel(MultipartFile file, int sheetNumber);
 }

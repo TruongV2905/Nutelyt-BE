@@ -1,6 +1,8 @@
 package com.nqt.nutelyt_be.service.implement;
 
 import com.nqt.nutelyt_be.constant.ActivityLevel;
+import com.nqt.nutelyt_be.repository.AllergyRepository;
+import com.nqt.nutelyt_be.model.request.ProfileAllergiesRequest;
 import com.nqt.nutelyt_be.entity.Diet;
 import com.nqt.nutelyt_be.entity.HealthGoal;
 import com.nqt.nutelyt_be.entity.HealthProfile;
@@ -37,8 +39,27 @@ class HealthProfileServiceTest {
             dietRepository,
             healthGoalRepository,
             medicalConditionRepository,
+            new AllergySelectionService(mock(AllergyRepository.class)),
             healthProfileMapper
     );
+
+    @Test
+    void replacesAndClearsOnlyCurrentUsersAllergies() {
+        UUID userId = UUID.randomUUID();
+        HealthProfile profile = HealthProfile.builder().build();
+        profile.getCustomAllergies().add("Old allergy");
+        when(healthProfileRepository.findByUserId(userId)).thenReturn(Optional.of(profile));
+        when(healthProfileRepository.saveAndFlush(profile)).thenReturn(profile);
+        var request = new ProfileAllergiesRequest();
+        request.setCustomAllergies(new java.util.LinkedHashSet<>(List.of(" Pollen ", "pollen")));
+
+        service.updateAllergies(userId.toString(), request);
+        assertEquals(Set.of("Pollen"), profile.getCustomAllergies());
+
+        service.updateAllergies(userId.toString(), new ProfileAllergiesRequest());
+        assertEquals(Set.of(), profile.getCustomAllergies());
+        assertEquals(Set.of(), profile.getAllergies());
+    }
 
     @Test
     void updatesAllHealthStatusSelectionsAtomically() {
@@ -106,5 +127,7 @@ class HealthProfileServiceTest {
 
         assertNull(profile.getDiet());
         assertEquals(Set.of(), profile.getMedicalConditions());
+        assertEquals(Set.of(), profile.getAllergies());
+        assertEquals(Set.of(), profile.getCustomAllergies());
     }
 }

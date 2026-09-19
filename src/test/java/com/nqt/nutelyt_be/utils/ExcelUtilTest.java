@@ -21,6 +21,37 @@ class ExcelUtilTest {
             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
     @Test
+    void readsOnlySelectedSheetAndDefaultsToFirst() throws IOException {
+        MockMultipartFile file = workbookFile(workbook -> {
+            for (int number = 1; number <= 2; number++) {
+                Sheet sheet = workbook.createSheet("sheet" + number);
+                sheet.createRow(0).createCell(0).setCellValue("code");
+                sheet.createRow(1).createCell(0).setCellValue("CODE_" + number);
+            }
+        });
+        assertEquals(List.of("CODE_2"), ExcelUtil.readExcel(file, 2, List.of("code"),
+                (row, formatter, headers) -> ExcelUtil.getCellValue(row, formatter, headers, "code")));
+        assertEquals(List.of("CODE_1"), ExcelUtil.readExcel(file, List.of("code"),
+                (row, formatter, headers) -> ExcelUtil.getCellValue(row, formatter, headers, "code")));
+        for (int invalid : new int[]{-1, 0, 3}) {
+            GlobalException error = assertThrows(GlobalException.class,
+                    () -> ExcelUtil.readExcel(file, invalid, List.of("code"), (row, formatter, headers) -> null));
+            assertEquals(ErrorCode.DATA_INVALID, error.getErrorCode());
+        }
+    }
+
+    @Test
+    void validatesHeadersOnSelectedSheet() throws IOException {
+        MockMultipartFile file = workbookFile(workbook -> {
+            workbook.createSheet("first").createRow(0).createCell(0).setCellValue("code");
+            workbook.createSheet("second").createRow(0).createCell(0).setCellValue("wrong");
+        });
+        GlobalException error = assertThrows(GlobalException.class,
+                () -> ExcelUtil.readExcel(file, 2, List.of("code"), (row, formatter, headers) -> null));
+        assertEquals("Missing Excel headers: code", error.getMessage());
+    }
+
+    @Test
     void readsRowsByNormalizedHeaderAndEvaluatesFormula() throws IOException {
         MockMultipartFile file = workbookFile(workbook -> {
             Sheet sheet = workbook.createSheet("health-goals");

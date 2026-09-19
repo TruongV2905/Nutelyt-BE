@@ -11,7 +11,8 @@ import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.ss.usermodel.Workbook;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
-import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.mock.web.MockMultipartFile;
 
 import java.io.ByteArrayOutputStream;
@@ -40,25 +41,31 @@ class DietServiceTest {
             validator
     );
 
-    @Test
-    void importsDietRowsUsingSharedCatalogFlow() throws IOException {
-        MockMultipartFile file = workbookFile();
+    @ParameterizedTest
+    @ValueSource(ints = {1, 2})
+    void importsDietRowsUsingSharedCatalogFlow(int sheetNumber) throws IOException {
+        MockMultipartFile file = workbookFile(sheetNumber);
         Diet entity = Diet.builder().code("BALANCED").name("Balanced").build();
 
         when(validator.validate(any(DietRequest.class))).thenReturn(Set.of());
         when(dietRepository.findAllByCodeIn(List.of("BALANCED"))).thenReturn(List.of());
         when(dietMapper.toEntity(any(DietRequest.class))).thenReturn(entity);
 
-        DietImportResponse response = service.importExcel(file);
+        DietImportResponse response = sheetNumber == 1
+                ? service.importExcel(file)
+                : service.importExcel(file, sheetNumber);
 
         assertEquals(1, response.getTotalRows());
         assertEquals(1, response.getImportedCount());
         verify(dietRepository).saveAll(List.of(entity));
     }
 
-    private MockMultipartFile workbookFile() throws IOException {
+    private MockMultipartFile workbookFile(int sheetNumber) throws IOException {
         try (Workbook workbook = new XSSFWorkbook();
              ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+            for (int index = 1; index < sheetNumber; index++) {
+                workbook.createSheet("ignored" + index);
+            }
             Sheet sheet = workbook.createSheet("diets");
             Row header = sheet.createRow(0);
             String[] headers = {
