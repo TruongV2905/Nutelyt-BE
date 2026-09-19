@@ -1,0 +1,121 @@
+package com.nqt.nutelyt_be.controller;
+
+import com.nqt.nutelyt_be.model.request.HealthGoalRequest;
+import com.nqt.nutelyt_be.model.request.PageRequest;
+import com.nqt.nutelyt_be.model.response.APIResponse;
+import com.nqt.nutelyt_be.model.response.HealthGoalImportResponse;
+import com.nqt.nutelyt_be.model.response.HealthGoalResponse;
+import com.nqt.nutelyt_be.model.response.PageResponse;
+import com.nqt.nutelyt_be.service.interfaces.IHealthGoal;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
+import lombok.experimental.FieldDefaults;
+import org.springdoc.core.annotations.ParameterObject;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
+
+import java.util.UUID;
+
+@RestController
+@RequestMapping("/api/health-goals")
+@SecurityRequirement(name = "api")
+@Tag(
+        name = "Health Goals",
+        description = "APIs for browsing and administering the health-goal catalog"
+)
+@RequiredArgsConstructor
+@FieldDefaults(level = AccessLevel.PRIVATE, makeFinal = true)
+public class HealthGoalController {
+    IHealthGoal healthGoalService;
+
+    @Operation(
+            summary = "Create a health goal",
+            description = "Creates a health-goal catalog entry. ADMIN role is required"
+    )
+    @PostMapping
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<APIResponse<HealthGoalResponse>> create(@RequestBody @Valid HealthGoalRequest request) {
+        HealthGoalResponse response = healthGoalService.create(request);
+        return ResponseEntity.status(201)
+                .body(APIResponse.response(201, "create health goal successfully", response, true));
+    }
+
+    @Operation(
+            summary = "Get a health goal",
+            description = "Returns one health-goal catalog entry by its identifier"
+    )
+    @GetMapping("/{id}")
+    public ResponseEntity<APIResponse<HealthGoalResponse>> getById(
+            @Parameter(description = "Health-goal identifier", required = true)
+            @PathVariable UUID id
+    ) {
+        HealthGoalResponse response = healthGoalService.getById(id);
+        return ResponseEntity.ok(APIResponse.response(200, "get health goal successfully", response, true));
+    }
+
+    @Operation(
+            summary = "List health goals",
+            description = "Returns a paginated and sorted list of health-goal catalog entries"
+    )
+    @GetMapping
+    public ResponseEntity<APIResponse<PageResponse<HealthGoalResponse>>> getAll(
+            @ParameterObject @ModelAttribute PageRequest request
+    ) {
+        PageResponse<HealthGoalResponse> response = healthGoalService.getAll(request);
+        return ResponseEntity.ok(APIResponse.response(200, "get health goals successfully", response, true));
+    }
+
+    @Operation(
+            summary = "Update a health goal",
+            description = "Updates an existing health-goal catalog entry. ADMIN role is required"
+    )
+    @PutMapping("/{id}")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<APIResponse<HealthGoalResponse>> update(
+            @Parameter(description = "Health-goal identifier", required = true)
+            @PathVariable UUID id,
+            @RequestBody @Valid HealthGoalRequest request
+    ) {
+        HealthGoalResponse response = healthGoalService.update(id, request);
+        return ResponseEntity.ok(APIResponse.response(200, "update health goal successfully", response, true));
+    }
+
+    @Operation(
+            summary = "Delete a health goal",
+            description = "Deletes a health-goal catalog entry. ADMIN role is required"
+    )
+    @DeleteMapping("/{id}")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<APIResponse<Object>> delete(
+            @Parameter(description = "Health-goal identifier", required = true)
+            @PathVariable UUID id
+    ) {
+        healthGoalService.delete(id);
+        return ResponseEntity.ok(APIResponse.response(200, "delete health goal successfully", null, true));
+    }
+
+    @Operation(
+            summary = "Import health goals from Excel",
+            description = "Validates and imports health-goal entries from an .xlsx or .xls file. ADMIN role is required"
+    )
+    @PostMapping(value = "/import", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<APIResponse<HealthGoalImportResponse>> importExcel(
+            @Parameter(
+                    description = "Excel file containing the required health-goal headers and data rows",
+                    required = true
+            )
+            @RequestPart("file") MultipartFile file
+    ) {
+        HealthGoalImportResponse response = healthGoalService.importExcel(file);
+        return ResponseEntity.ok(APIResponse.response(200, "import health goals successfully", response, true));
+    }
+}

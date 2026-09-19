@@ -12,8 +12,6 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
 
-import java.util.Arrays;
-
 @Slf4j
 @RestControllerAdvice
 public class GlobalExceptionHandler {
@@ -22,42 +20,73 @@ public class GlobalExceptionHandler {
         ErrorCode ec = ex.getErrorCode() == null ? ErrorCode.UNCATEGORIZED_EXCEPTION : ex.getErrorCode();
         if (ec.getStatus().is5xxServerError()) log.error("Application error code={} message={}", ec.name(), ex.getMessage(), ex);
         else log.warn("Application error code={} message={}", ec.name(), ex.getMessage());
-        return response(ec.getStatus(), hasText(ex.getMessage()) ? ex.getMessage() : ec.getMessage(), null);
+        return response(ec, hasText(ex.getMessage()) ? ex.getMessage() : ec.getMessage(), null);
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
     ResponseEntity<APIResponse<Object>> validation(MethodArgumentNotValidException ex) {
-        var errors = ex.getBindingResult().getFieldErrors().stream().map(e -> e.getField()+": "+e.getDefaultMessage()).toList();
-        return response(HttpStatus.BAD_REQUEST, "Validation error", errors);
+        var errors = ex.getBindingResult().getFieldErrors().stream()
+                .map(error -> error.getField() + ": " + validationMessage(error.getDefaultMessage()))
+                .toList();
+        return response(ErrorCode.VALIDATION_ERROR, errors);
     }
 
     @ExceptionHandler(HandlerMethodValidationException.class)
     ResponseEntity<APIResponse<Object>> methodValidation(HandlerMethodValidationException ex) {
-        var errors = ex.getAllErrors().stream().map(e -> e.getDefaultMessage()).toList();
-        return response(HttpStatus.BAD_REQUEST, "Validation error", errors);
+        var errors = ex.getAllErrors().stream()
+                .map(error -> validationMessage(error.getDefaultMessage()))
+                .toList();
+        return response(ErrorCode.VALIDATION_ERROR, errors);
     }
 
     @ExceptionHandler(HttpMessageNotReadableException.class)
     ResponseEntity<APIResponse<Object>> malformed(HttpMessageNotReadableException ex) {
         InvalidFormatException format = findCause(ex, InvalidFormatException.class);
         if (format != null && format.getTargetType() != null && format.getTargetType().isEnum()) {
-            String allowed = Arrays.toString(format.getTargetType().getEnumConstants());
-            return response(HttpStatus.BAD_REQUEST, "Invalid enum value. Allowed: "+allowed, null);
+            return response(ErrorCode.INVALID_ENUM, null);
         }
-        return response(HttpStatus.BAD_REQUEST, "Invalid request body", null);
+        return response(ErrorCode.DATA_INVALID, null);
     }
 
     @ExceptionHandler(Exception.class)
     ResponseEntity<APIResponse<Object>> unexpected(Exception ex) {
         log.error("Unhandled exception", ex);
-        return response(HttpStatus.INTERNAL_SERVER_ERROR, "Internal server error", null);
+        return response(ErrorCode.UNCATEGORIZED_EXCEPTION, null);
+    }
+
+    private ResponseEntity<APIResponse<Object>> response(ErrorCode errorCode, Object data) {
+        return response(errorCode, errorCode.getMessage(), data);
+    }
+
+    private ResponseEntity<APIResponse<Object>> response(ErrorCode errorCode, String message, Object data) {
+        return response(errorCode.getStatus(), message, data);
     }
 
     private ResponseEntity<APIResponse<Object>> response(HttpStatus status, String message, Object data) {
         return ResponseEntity.status(status).body(APIResponse.response(status.value(), message, data, false));
     }
-    private boolean hasText(String s){ return s != null && !s.isBlank(); }
+
+    private boolean hasText(String s) {
+        return s != null && !s.isBlank();
+    }
+
+    private String validationMessage(String errorCodeKey) {
+        try {
+            return ErrorCode.valueOf(errorCodeKey).getMessage();
+        } catch (IllegalArgumentException | NullPointerException ex) {
+            log.warn("Unknown validation error code key={}", errorCodeKey);
+            return ErrorCode.VALIDATION_ERROR.getMessage();
+        }
+    }
+
     private <T extends Throwable> T findCause(Throwable t, Class<T> type) {
-        Throwable cur=t; while(cur!=null){ if(type.isInstance(cur)) return type.cast(cur); cur=cur.getCause(); } return null;
+        Throwable current = t;
+        while (current != null) {
+            if (type.isInstance(current)) {
+                return type.cast(current);
+            }
+            current = current.getCause();
+        }
+        return null;
     }
 }

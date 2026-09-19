@@ -9,7 +9,9 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.convert.converter.Converter;
 import org.springframework.security.authentication.AbstractAuthenticationToken;
+import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.config.Customizer;
+import org.springframework.security.config.annotation.authentication.configuration.AuthenticationConfiguration;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
@@ -114,6 +116,12 @@ public class SecurityConfig {
         return http.build();
     }
 
+    @Bean
+    public AuthenticationManager authenticationManager(AuthenticationConfiguration authenticationConfiguration) throws Exception {
+        return authenticationConfiguration.getAuthenticationManager();
+    }
+
+
 
     @Bean
     public PasswordEncoder passwordEncoder() {
@@ -151,6 +159,11 @@ public class SecurityConfig {
             addRoleAuthorities(
                     authorities,
                     roleClaim
+            );
+
+            addExplicitAuthorities(
+                    authorities,
+                    jwt.getClaims().get("authorities")
             );
 
             // =========================
@@ -223,5 +236,28 @@ public class SecurityConfig {
         }
 
         return "ROLE_" + normalized;
+    }
+
+    private void addExplicitAuthorities(
+            Collection<GrantedAuthority> authorities,
+            Object authoritiesClaim
+    ) {
+        if (authoritiesClaim instanceof String authorityString) {
+            Arrays.stream(authorityString.split("[,\\s]+"))
+                    .map(String::trim)
+                    .filter(authority -> !authority.isBlank())
+                    .map(SimpleGrantedAuthority::new)
+                    .forEach(authorities::add);
+            return;
+        }
+
+        if (authoritiesClaim instanceof Collection<?> claimedAuthorities) {
+            claimedAuthorities.stream()
+                    .map(String::valueOf)
+                    .map(String::trim)
+                    .filter(authority -> !authority.isBlank())
+                    .map(SimpleGrantedAuthority::new)
+                    .forEach(authorities::add);
+        }
     }
 }

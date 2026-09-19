@@ -1,7 +1,8 @@
 spring:
   application:
     name: nutelyt-be
-
+  main:
+    allow-circular-references: true #cho phép circular
   # =========================
   # Load .env
   # =========================
@@ -100,8 +101,6 @@ spring:
 server:
   port: ${SERVER_PORT:8080}
 
-  servlet:
-    context-path: /api
 
 
 # =========================
@@ -130,7 +129,7 @@ app:
   # =========================
   security:
     public-endpoints:
-      - "api/auth/**"
+      - "/api/auth/**"
       - "/swagger-ui/**"
       - "/v3/api-docs/**"
       - "/public/**"

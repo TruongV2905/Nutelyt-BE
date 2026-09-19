@@ -31,6 +31,8 @@ src/
     │               ├── entity/
     │               ├── exception/
     │               ├── mapper/
+    │               │   ├── các MapStruct mapper theo domain
+    │               │   └── ExcelRowMapper.java
     │               ├── model/
     │               │   ├── request/
     │               │   └── response/
@@ -41,6 +43,9 @@ src/
     │               │   └── implement/
     │               ├── specification/
     │               ├── utils/
+    │               │   ├── ExcelUtil.java
+    │               │   ├── IdGenerator.java
+    │               │   └── PageUtil.java
     │               └── validator/
     │
     └── resources/
@@ -94,6 +99,43 @@ Controller chỉ chịu trách nhiệm:
 Controller phải mỏng.
 
 Không đặt business logic trực tiếp trong controller.
+
+Quy ước mô tả OpenAPI/Swagger trong controller:
+
+- Mỗi controller phải có `@Tag(name = ..., description = ...)` để gom nhóm và mô tả phạm vi API.
+- Mỗi endpoint phải có `@Operation(summary = ..., description = ...)`.
+- `summary` là câu lệnh ngắn mô tả hành động, ví dụ `Create a health goal`.
+- `description` phải nêu kết quả nghiệp vụ, điều kiện quan trọng và quyền bắt buộc nếu có; không mô tả chi tiết implementation.
+- Dùng `@Parameter(description = ..., required = true)` cho path variable, file upload hoặc tham số không tự giải thích rõ.
+- DTO phân trang nhận bằng `@ModelAttribute` phải thêm `@ParameterObject` để Swagger hiển thị từng query parameter.
+- Chỉ đặt `@SecurityRequirement(name = "api")` cho controller hoặc endpoint thực sự yêu cầu Bearer JWT; không đặt cho public authentication endpoint.
+- Nội dung mô tả phải nhất quán với HTTP method, status code, validation và `@PreAuthorize` thực tế.
+
+Mẫu controller:
+
+```java
+@RestController
+@RequestMapping("/api/domain-items")
+@SecurityRequirement(name = "api")
+@Tag(
+        name = "Domain Items",
+        description = "APIs for browsing and administering domain items"
+)
+public class DomainItemController {
+
+    @Operation(
+            summary = "Get a domain item",
+            description = "Returns one domain item by its identifier"
+    )
+    @GetMapping("/{id}")
+    public ResponseEntity<APIResponse<DomainItemResponse>> getById(
+            @Parameter(description = "Domain-item identifier", required = true)
+            @PathVariable UUID id
+    ) {
+        // Delegate to service and wrap the response.
+    }
+}
+```
 
 Luồng:
 
@@ -152,7 +194,7 @@ APIResponse
 
 ### `mapper/`
 
-Chứa MapStruct mapper.
+Chứa MapStruct mapper theo domain và các mapping contract dùng chung.
 
 Quy ước:
 
@@ -174,6 +216,8 @@ Response DTO
 
 Không đặt business logic phức tạp trong mapper.
 
+`ExcelRowMapper<T>` là functional interface dành riêng cho import Excel. Interface này chỉ chuyển một `Row` thành object đích dựa trên `DataFormatter` và header map; validation nghiệp vụ của từng domain vẫn phải nằm trong service tương ứng.
+
 ---
 
 ### `model/request/`
@@ -190,6 +234,14 @@ Chứa request DTO nhận dữ liệu từ client.
 - Custom validator
 
 Validation của input API phải ưu tiên đặt tại request DTO.
+
+Quy ước validation message:
+
+- `ErrorCode` là nguồn duy nhất chứa validation error message trả cho client.
+- Constraint phải dùng compile-time key từ `ErrorCode.Key`, ví dụ `message = ErrorCode.Key.DATA_INVALID`.
+- Không hard-code message hiển thị trực tiếp trong request DTO hoặc validator.
+- `GlobalExceptionHandler` ánh xạ key về `ErrorCode` rồi lấy message bằng `getMessage()`.
+- Chi tiết validation được trả trong `result` theo định dạng `<field>: <ErrorCode.message>`.
 
 ---
 
@@ -288,8 +340,34 @@ Ví dụ:
 - ID generation
 - String helper
 - Date helper
+- Tạo `Pageable` thống nhất bằng `PageUtil`
+- Đọc và chuẩn hóa file Excel bằng `ExcelUtil`
 
 Không dùng utils để chứa business logic.
+
+Quy ước cho các utility hiện tại:
+
+- `PageUtil` chỉ dùng `model.request.PageRequest` và `constant.SortDirection` của project; không phụ thuộc kiểu phân trang hoặc sort nội bộ của Hibernate.
+- Service phải truyền sort field phù hợp với entity khi sort mặc định của request không tồn tại trong domain đó.
+- `ExcelUtil` chịu trách nhiệm kiểm tra file `.xlsx`/`.xls`, mở workbook đầu tiên, chuẩn hóa header, evaluate formula và duyệt các data row.
+- Domain service khai báo danh sách header bắt buộc rồi truyền một `ExcelRowMapper<T>` cho `ExcelUtil.readExcel(...)`.
+- Mapper row được phép trả `null` để bỏ qua dòng trống.
+- Lỗi cấu trúc/đọc file phải dùng `GlobalException(ErrorCode.DATA_INVALID, message)`; không để exception của Apache POI lộ trực tiếp ra API.
+- Parse field, Jakarta Validation, kiểm tra trùng dữ liệu và persistence vẫn thuộc service của domain, không đưa vào `ExcelUtil`.
+
+Luồng import chuẩn:
+
+```text
+MultipartFile
+    ↓
+ExcelUtil (file/header/workbook)
+    ↓
+ExcelRowMapper<T> (row → request DTO)
+    ↓
+Domain Service (validation/business rules)
+    ↓
+Mapper / Repository
+```
 
 ---
 
@@ -426,6 +504,22 @@ Error response phải đi qua global exception handling.
 ## 8. Quy ước Validation
 
 Request validation thuộc DTO.
+
+Jakarta Validation và business exception dùng `ErrorCode` theo hai cách khác nhau:
+
+```text
+Jakarta Validation failure
+    -> constraint message chứa ErrorCode.Key
+    -> GlobalExceptionHandler ánh xạ key về ErrorCode
+    -> ErrorCode.VALIDATION_ERROR ở cấp API
+    -> field + ErrorCode.message trong result
+
+Business failure
+    -> GlobalException(ErrorCode)
+    -> GlobalExceptionHandler
+```
+
+Không hard-code nội dung message trong constraint. Do annotation chỉ nhận compile-time constant, phải dùng các hằng trong `ErrorCode.Key` thay vì gọi `ErrorCode.getMessage()` trực tiếp.
 
 Ví dụ:
 
@@ -912,4 +1006,3 @@ Do not run the generator for small changes to existing features.
 Do not overwrite or delete existing files just to regenerate them.
 Do not move generated classes to a different architecture.
 ```
-
