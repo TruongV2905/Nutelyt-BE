@@ -1,7 +1,5 @@
 
 .env
-.env.*
-!.env.example
 target/
 .mvn/wrapper/maven-wrapper.jar
 !**/src/main/**/target/
@@ -34,8 +32,6 @@ build/
 
 ### VS Code ###
 .vscode/
-
+/docs
 *.md
 !README.md
-!docs/sepay-payment.md
-!docs/admin-api.md
