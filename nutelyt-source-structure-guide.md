@@ -715,7 +715,28 @@ AI phải:
 - Ưu tiên constructor injection
 - Không dùng field injection
 - Không tạo code trùng chức năng với component đã tồn tại
-- Khi sửa hoặc nâng cấp chức năng, cập nhật tài liệu `.md` liên quan trong cùng thay đổi: quy tắc nghiệp vụ/API và ví dụ ở health-domain guide, quy ước kỹ thuật dùng chung ở source-structure guide. Giữ mô tả cũ nhất quán với hành vi mới.
+- Khi tạo mới, sửa hoặc nâng cấp chức năng/API, bắt buộc cập nhật trực tiếp `nutelyt-health-domain-guide.md` trong cùng thay đổi theo mục 15.1 dưới đây; cập nhật quy ước kỹ thuật dùng chung trong source-structure guide khi cần.
+
+### 15.1. Tài liệu nghiệp vụ và hướng dẫn sử dụng API bắt buộc
+
+`nutelyt-health-domain-guide.md` (NUTELYT Health Domain and Onboarding Guide) là nơi tập trung mô tả nghiệp vụ và cách sử dụng API của ứng dụng, bao gồm cả module mới như membership/thanh toán, không chỉ health catalog hoặc onboarding.
+
+Mỗi chức năng mới phải có mục riêng trong guide này. Khi thay đổi chức năng hiện có, sửa đúng mục tương ứng để mô tả phản ánh hành vi hiện tại. Người đọc phải hiểu cách tích hợp API ngay trong guide, không cần tìm controller/service hoặc tài liệu rời để biết request và response.
+
+Nội dung tối thiểu cần bổ sung:
+
+1. Mục đích nghiệp vụ, điều kiện sử dụng, quy tắc validation, chuyển trạng thái và các trường hợp bị từ chối.
+2. Danh sách endpoint gồm HTTP method, URL, chức năng, yêu cầu JWT/role hoặc phương thức xác thực riêng.
+3. Path/query/header/body: field bắt buộc và tùy chọn, kiểu/giá trị hợp lệ, mặc định, giới hạn, cách xử lý null/rỗng khi có ý nghĩa.
+4. Ví dụ gọi API thực tế bằng cURL hoặc HTTP request, body JSON và response mẫu đúng `APIResponse`/`PageResponse`; giải thích vị trí dữ liệu trong `result` và các field quan trọng.
+5. HTTP status và tình huống lỗi thường gặp, cách client xử lý; phân biệt tên `ErrorCode` nội bộ với trường `code` thực sự trả về.
+6. Thứ tự frontend gọi API để hoàn thành luồng, cách kiểm tra kết quả và điều kiện dừng polling nếu có.
+7. Biến môi trường cần cấu hình và điều kiện chuẩn bị dữ liệu/tích hợp. Ví dụ chỉ dùng placeholder, không ghi secret/token/thông tin tài khoản thật.
+8. Phạm vi đã triển khai và phần chưa hỗ trợ; không mô tả kế hoạch tương lai như API đã tồn tại.
+
+Tài liệu chuyên sâu trong `docs/` được dùng bổ sung cấu hình, vận hành hoặc tích hợp provider. **Chỉ tạo file trong `docs/` hoặc chèn một link sang file khác không thay thế yêu cầu cập nhật nội dung nghiệp vụ/API trực tiếp trong `nutelyt-health-domain-guide.md`.** Swagger annotation cũng không thay thế hướng dẫn này. Nếu cùng thông tin xuất hiện ở nhiều tài liệu, phải giữ nhất quán.
+
+Trước khi hoàn tất thay đổi, đối chiếu tài liệu với controller, request/response DTO, service, security và configuration thực tế. Source-structure guide chỉ giữ quy ước viết code/tài liệu dùng chung; business rule cụ thể và ví dụ sử dụng thuộc health-domain guide.
 
 ---
 

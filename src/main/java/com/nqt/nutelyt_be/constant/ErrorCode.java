@@ -17,6 +17,7 @@ public enum ErrorCode {
     FORBIDDEN("You do not have permission", HttpStatus.FORBIDDEN),
     NOT_FOUND("Not found", HttpStatus.NOT_FOUND),
     CONFLICT("Conflict", HttpStatus.CONFLICT),
+    ACTIVE_SUBSCRIPTION_EXISTS("An active Premium subscription already exists", HttpStatus.CONFLICT),
     TOO_MANY_REQUESTS("Too many requests", HttpStatus.TOO_MANY_REQUESTS),
     SERVICE_UNAVAILABLE("Service unavailable", HttpStatus.SERVICE_UNAVAILABLE),
     INVALID_ENUM("Invalid enum", HttpStatus.BAD_REQUEST),
