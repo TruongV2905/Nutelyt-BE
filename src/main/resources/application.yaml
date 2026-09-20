@@ -100,7 +100,7 @@ spring:
 # =========================
 server:
   port: ${SERVER_PORT:8080}
-
+  forward-headers-strategy: framework
 
 
 # =========================
@@ -124,6 +124,17 @@ springdoc:
 # =========================
 app:
 
+  sepay:
+    enabled: ${SEPAY_ENABLED:false}
+    webhook-secret: ${SEPAY_WEBHOOK_SECRET:}
+    bank-account-number: ${SEPAY_BANK_ACCOUNT_NUMBER:}
+    bank-code: ${SEPAY_BANK_CODE:}
+    bank-account-name: ${SEPAY_BANK_ACCOUNT_NAME:}
+    bank-gateway: ${SEPAY_BANK_GATEWAY:}
+    bank-sub-account: ${SEPAY_BANK_SUB_ACCOUNT:}
+    order-expiration-minutes: ${SEPAY_ORDER_EXPIRATION_MINUTES:15}
+    timestamp-tolerance-seconds: ${SEPAY_TIMESTAMP_TOLERANCE_SECONDS:300}
+
   seed:
     admin:
       email: ${ADMIN_EMAIL:}
@@ -135,6 +146,7 @@ app:
   # =========================
   security:
     public-endpoints:
+      - "/api/payments/sepay/webhook"
       - "/api/auth/**"
       - "/api/diets/active"
       - "/api/health-goals/active"
