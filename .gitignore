@@ -38,3 +38,4 @@ build/
 *.md
 !README.md
 !docs/sepay-payment.md
+!docs/admin-api.md

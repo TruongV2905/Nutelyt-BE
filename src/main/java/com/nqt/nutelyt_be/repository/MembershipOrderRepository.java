@@ -1,6 +1,7 @@
 package com.nqt.nutelyt_be.repository;
 
 import com.nqt.nutelyt_be.entity.MembershipOrder;
+import com.nqt.nutelyt_be.model.response.RevenueTotals;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.*;
 import org.springframework.data.repository.query.Param;
@@ -11,6 +12,14 @@ import java.util.Optional;
 import java.util.UUID;
 
 public interface MembershipOrderRepository extends JpaRepository<MembershipOrder, UUID> {
+    @Query("""
+            select new com.nqt.nutelyt_be.model.response.RevenueTotals(coalesce(sum(o.amount), 0L), count(o))
+            from MembershipOrder o
+            where o.status = com.nqt.nutelyt_be.constant.MembershipOrderStatus.PAID
+              and o.currency = 'VND' and o.paidAt >= :start and o.paidAt < :end
+            """)
+    RevenueTotals revenue(@Param("start") Instant start, @Param("end") Instant end);
+
     Optional<MembershipOrder> findByOrderCodeAndUserId(String orderCode, UUID userId);
     Page<MembershipOrder> findByUserId(UUID userId, Pageable pageable);
 

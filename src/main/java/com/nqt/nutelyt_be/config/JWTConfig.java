@@ -1,5 +1,7 @@
 package com.nqt.nutelyt_be.config;
 
+import com.nqt.nutelyt_be.security.ActiveUserJwtValidator;
+
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -32,7 +34,7 @@ public class JWTConfig {
     }
 
     @Bean
-    public JwtDecoder jwtDecoder() {
+    public JwtDecoder jwtDecoder(ActiveUserJwtValidator activeUserValidator) {
 
         NimbusJwtDecoder decoder =
                 NimbusJwtDecoder
@@ -45,7 +47,10 @@ public class JWTConfig {
                         issuer
                 );
 
-        decoder.setJwtValidator(validator);
+        decoder.setJwtValidator(token -> {
+            var result = validator.validate(token);
+            return result.hasErrors() ? result : activeUserValidator.validate(token);
+        });
 
         return decoder;
     }

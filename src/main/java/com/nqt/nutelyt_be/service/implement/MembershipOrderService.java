@@ -7,6 +7,7 @@ import com.nqt.nutelyt_be.exception.GlobalException;
 import com.nqt.nutelyt_be.mapper.MembershipOrderMapper;
 import com.nqt.nutelyt_be.model.request.MembershipOrderRequest;
 import com.nqt.nutelyt_be.model.request.PageRequest;
+import com.nqt.nutelyt_be.model.request.RevenueRequest;
 import com.nqt.nutelyt_be.model.response.*;
 import com.nqt.nutelyt_be.repository.*;
 import com.nqt.nutelyt_be.service.interfaces.*;
@@ -16,6 +17,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.Set;
 import java.util.UUID;
 
@@ -31,6 +34,29 @@ public class MembershipOrderService implements IMembershipOrder {
     private final IPaymentGateway gateway;
     private final SePayProperties properties;
     private final Clock clock;
+
+    @Override
+    public RevenueResponse revenue(RevenueRequest request) {
+        if (request == null || request.getPeriod() == null) throw new GlobalException(ErrorCode.DATA_INVALID);
+        var zone = ZoneId.of("Asia/Ho_Chi_Minh");
+        var date = request.getDate() == null ? LocalDate.now(clock.withZone(zone)) : request.getDate();
+        if (date.getYear() < 2000 || date.getYear() > 9998) {
+            throw new GlobalException(ErrorCode.DATA_INVALID, "Year must be between 2000 and 9998");
+        }
+        var startDate = switch (request.getPeriod()) {
+            case DAY -> date;
+            case MONTH -> date.withDayOfMonth(1);
+            case YEAR -> date.withDayOfYear(1);
+        };
+        var endDate = switch (request.getPeriod()) {
+            case DAY -> startDate.plusDays(1);
+            case MONTH -> startDate.plusMonths(1);
+            case YEAR -> startDate.plusYears(1);
+        };
+        RevenueTotals totals = orders.revenue(startDate.atStartOfDay(zone).toInstant(), endDate.atStartOfDay(zone).toInstant());
+        return new RevenueResponse(request.getPeriod(), date, startDate, endDate.minusDays(1), zone.getId(),
+                "VND", totals.totalRevenue(), totals.paidOrders(), clock.instant());
+    }
 
     @Override
     @Transactional

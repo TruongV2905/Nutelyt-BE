@@ -5,6 +5,7 @@ import com.nqt.nutelyt_be.constant.Gender;
 import com.nqt.nutelyt_be.model.request.RegisterRequest;
 import com.nqt.nutelyt_be.model.request.UserRequest;
 import com.nqt.nutelyt_be.model.response.UserResponse;
+import com.nqt.nutelyt_be.model.response.AdminUserResponse;
 import org.mapstruct.BeanMapping;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
@@ -16,6 +17,8 @@ import java.util.Locale;
 
 @Mapper(componentModel = "spring")
 public interface UserMapper {
+
+    AdminUserResponse toAdminResponse(User user);
 
 
 

@@ -11,10 +11,22 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.security.access.AccessDeniedException;
 
 @Slf4j
 @RestControllerAdvice
 public class GlobalExceptionHandler {
+    @ExceptionHandler(AccessDeniedException.class)
+    ResponseEntity<APIResponse<Object>> accessDenied(AccessDeniedException ex) {
+        return response(ErrorCode.FORBIDDEN, null);
+    }
+
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    ResponseEntity<APIResponse<Object>> invalidParameter(MethodArgumentTypeMismatchException ex) {
+        return response(ErrorCode.DATA_INVALID, null);
+    }
+
     @ExceptionHandler(GlobalException.class)
     ResponseEntity<APIResponse<Object>> global(GlobalException ex) {
         ErrorCode ec = ex.getErrorCode() == null ? ErrorCode.UNCATEGORIZED_EXCEPTION : ex.getErrorCode();
