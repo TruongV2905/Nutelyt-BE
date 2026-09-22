@@ -23,7 +23,10 @@ import static org.mockito.Mockito.*;
 
 class NutritionServiceTest {
     private final FoodNutrientRepository repository = mock(FoodNutrientRepository.class);
-    private final NutritionService service = new NutritionService(repository, Mappers.getMapper(NutritionMapper.class));
+    private final NutritionService service = new NutritionService(repository, Mappers.getMapper(NutritionMapper.class),
+            mock(com.nqt.nutelyt_be.repository.FoodRepository.class),
+            mock(com.nqt.nutelyt_be.repository.UnitRepository.class),
+            mock(com.nqt.nutelyt_be.repository.NutrientRepository.class), mock(jakarta.persistence.EntityManager.class));
     private final Food food = Food.builder().id(UUID.randomUUID()).build();
     private final Unit gram = unit("GRAM");
     private final Nutrient protein = Nutrient.builder().id(UUID.randomUUID()).code("PROTEIN")

@@ -9,6 +9,8 @@ import com.nqt.nutelyt_be.model.request.FoodSearchRequest;
 import com.nqt.nutelyt_be.model.response.FoodDetailResponse;
 import com.nqt.nutelyt_be.repository.FoodAliasRepository;
 import com.nqt.nutelyt_be.repository.FoodRepository;
+import com.nqt.nutelyt_be.repository.AllergyRepository;
+import com.nqt.nutelyt_be.repository.DietRepository;
 import com.nqt.nutelyt_be.service.interfaces.INutrition;
 import com.nqt.nutelyt_be.model.response.FoodNutrientResponse;
 import org.junit.jupiter.api.Test;
@@ -28,7 +30,8 @@ class FoodServiceTest {
     private final FoodAliasRepository aliases = mock(FoodAliasRepository.class);
     private final FoodMapper mapper = mock(FoodMapper.class);
     private final INutrition nutrition = mock(INutrition.class);
-    private final FoodService service = new FoodService(foods, aliases, mapper, new FoodNameNormalizer(), nutrition);
+    private final FoodService service = new FoodService(foods, aliases, mapper, new FoodNameNormalizer(), nutrition,
+            mock(AllergyRepository.class), mock(DietRepository.class));
 
     @Test
     void detailIncludesOrderedAliases() {

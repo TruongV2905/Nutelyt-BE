@@ -5,6 +5,7 @@ import com.nqt.nutelyt_be.entity.Food;
 import com.nqt.nutelyt_be.entity.Recipe;
 import com.nqt.nutelyt_be.entity.RecipeIngredient;
 import com.nqt.nutelyt_be.model.request.RecipeSearchRequest;
+import com.nqt.nutelyt_be.model.request.AdminRecipeSearchRequest;
 import jakarta.persistence.criteria.Join;
 import jakarta.persistence.criteria.JoinType;
 import jakarta.persistence.criteria.Predicate;
@@ -29,10 +30,28 @@ public final class RecipeSpecification {
             String normalizedSearch,
             UUID foodId
     ) {
+        return catalog(request, normalizedSearch, foodId, true, true);
+    }
+
+    public static Specification<Recipe> adminCatalog(AdminRecipeSearchRequest request, String normalizedSearch) {
+        return catalog(request, normalizedSearch, request.getFoodId(), request.getIsActive(), false);
+    }
+
+    private static Specification<Recipe> catalog(
+            RecipeSearchRequest request,
+            String normalizedSearch,
+            UUID foodId,
+            Boolean isActive,
+            boolean activeFoodOnly
+    ) {
         return (root, query, criteriaBuilder) -> {
             ArrayList<Predicate> predicates = new ArrayList<>();
-            predicates.add(criteriaBuilder.isTrue(root.get("isActive")));
-            predicates.add(criteriaBuilder.isTrue(root.get("food").get("isActive")));
+            if (isActive != null) {
+                predicates.add(criteriaBuilder.equal(root.get("isActive"), isActive));
+            }
+            if (activeFoodOnly) {
+                predicates.add(criteriaBuilder.isTrue(root.get("food").get("isActive")));
+            }
             predicates.add(criteriaBuilder.isNull(root.get("owner")));
             predicates.add(root.get("sourceType").in(PUBLIC_SOURCES));
 

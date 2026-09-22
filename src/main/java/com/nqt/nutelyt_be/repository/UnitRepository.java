@@ -10,4 +10,6 @@ import java.util.UUID;
 @Repository
 public interface UnitRepository extends JpaRepository<Unit, UUID> {
     Optional<Unit> findByCode(String code);
+
+    java.util.List<Unit> findAllByIsActiveTrueOrderByCodeAsc();
 }

@@ -9,6 +9,10 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Repository;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+import jakarta.persistence.LockModeType;
 
 import java.util.Collection;
 import java.util.Optional;
@@ -33,6 +37,13 @@ public interface RecipeRepository extends JpaRepository<Recipe, UUID>, JpaSpecif
             UUID id,
             Collection<RecipeSourceType> sourceTypes
     );
+
+    @EntityGraph(attributePaths = "food")
+    Optional<Recipe> findByIdAndOwnerIsNullAndSourceTypeIn(UUID id, Collection<RecipeSourceType> sourceTypes);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select recipe from Recipe recipe where recipe.id = :id and recipe.owner is null and recipe.sourceType in :sourceTypes")
+    Optional<Recipe> lockCatalogById(@Param("id") UUID id, @Param("sourceTypes") Collection<RecipeSourceType> sourceTypes);
 
     @Override
     @EntityGraph(attributePaths = "food")

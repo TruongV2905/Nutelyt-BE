@@ -14,4 +14,8 @@ public interface FoodAliasRepository extends JpaRepository<FoodAlias, UUID> {
     List<FoodAlias> findAllByFoodIdOrderByAliasAsc(UUID foodId);
 
     boolean existsByFoodIdAndNormalizedAlias(UUID foodId, String normalizedAlias);
+
+    @org.springframework.data.jpa.repository.Modifying(flushAutomatically = true)
+    @org.springframework.data.jpa.repository.Query("delete from FoodAlias alias where alias.food.id = :foodId")
+    int deleteAllByFoodId(@org.springframework.data.repository.query.Param("foodId") UUID foodId);
 }

@@ -38,4 +38,14 @@ public interface FoodRepository extends JpaRepository<Food, UUID>, JpaSpecificat
     List<Food> findAllByBarcodeAndIsActiveTrue(String barcode);
 
     boolean existsByIdAndIsActiveTrue(UUID id);
+
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @org.springframework.data.jpa.repository.Query("select f from Food f where f.id = :id")
+    Optional<Food> findByIdForUpdate(@org.springframework.data.repository.query.Param("id") UUID id);
+
+    @org.springframework.data.jpa.repository.Query("select count(r) > 0 from Recipe r where r.food.id = :foodId")
+    boolean isRecipeOutput(@org.springframework.data.repository.query.Param("foodId") UUID foodId);
+
+    @org.springframework.data.jpa.repository.Query("select count(i) > 0 from RecipeIngredient i where i.food.id = :foodId")
+    boolean isRecipeIngredient(@org.springframework.data.repository.query.Param("foodId") UUID foodId);
 }

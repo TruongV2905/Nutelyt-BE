@@ -9,6 +9,9 @@ import java.util.List;
 import java.util.UUID;
 
 public interface FoodNutrientRepository extends JpaRepository<FoodNutrient, UUID> {
+    @EntityGraph(attributePaths = {"nutrient", "basisUnit"})
+    List<FoodNutrient> findAllByFoodIdOrderByNutrientCodeAsc(UUID foodId);
+
     @EntityGraph(attributePaths = {"food", "nutrient", "basisUnit"})
     List<FoodNutrient> findAllByFoodIdInAndFoodIsActiveTrueAndNutrientIsActiveTrueOrderByNutrientCodeAsc(
             Collection<UUID> foodIds);

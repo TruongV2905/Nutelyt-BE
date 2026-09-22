@@ -14,6 +14,7 @@ import com.nqt.nutelyt_be.repository.FoodRepository;
 import com.nqt.nutelyt_be.repository.RecipeIngredientRepository;
 import com.nqt.nutelyt_be.repository.RecipeRepository;
 import com.nqt.nutelyt_be.repository.RecipeStepRepository;
+import com.nqt.nutelyt_be.repository.UnitRepository;
 import com.nqt.nutelyt_be.service.interfaces.INutrition;
 import com.nqt.nutelyt_be.model.response.RecipeNutritionResponse;
 import org.junit.jupiter.api.Test;
@@ -43,7 +44,8 @@ class RecipeServiceTest {
             foods,
             mapper,
             new FoodNameNormalizer(),
-            nutrition
+            nutrition,
+            mock(UnitRepository.class)
     );
 
     @Test

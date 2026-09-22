@@ -1,6 +1,19 @@
 package com.nqt.nutelyt_be.service.implement;
 
 import com.nqt.nutelyt_be.constant.DataConfidence;
+import com.nqt.nutelyt_be.constant.ErrorCode;
+import com.nqt.nutelyt_be.exception.GlobalException;
+import com.nqt.nutelyt_be.model.request.FoodNutrientsRequest;
+import com.nqt.nutelyt_be.model.request.NutrientRequest;
+import com.nqt.nutelyt_be.model.request.UnitRequest;
+import com.nqt.nutelyt_be.model.response.NutrientResponse;
+import com.nqt.nutelyt_be.model.response.UnitResponse;
+import com.nqt.nutelyt_be.repository.FoodRepository;
+import com.nqt.nutelyt_be.repository.NutrientRepository;
+import com.nqt.nutelyt_be.repository.UnitRepository;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
+import org.springframework.dao.DataIntegrityViolationException;
 import com.nqt.nutelyt_be.entity.FoodNutrient;
 import com.nqt.nutelyt_be.entity.Nutrient;
 import com.nqt.nutelyt_be.entity.Recipe;
@@ -34,6 +47,104 @@ public class NutritionService implements INutrition {
     private static final MathContext PRECISION = MathContext.DECIMAL128;
     private final FoodNutrientRepository foodNutrientRepository;
     private final NutritionMapper nutritionMapper;
+    private final FoodRepository foodRepository;
+    private final UnitRepository unitRepository;
+    private final NutrientRepository nutrientRepository;
+    private final EntityManager entityManager;
+
+    @Override
+    public List<FoodNutrientResponse> getAdminFoodNutrients(UUID foodId) {
+        return foodNutrientRepository.findAllByFoodIdOrderByNutrientCodeAsc(foodId).stream()
+                .map(nutritionMapper::toFoodNutrient).toList();
+    }
+
+    @Override
+    @Transactional
+    public List<FoodNutrientResponse> replaceFoodNutrients(UUID foodId, FoodNutrientsRequest request) {
+        if (request == null || request.nutrients() == null) {
+            throw new GlobalException(ErrorCode.DATA_INVALID, "nutrient facts are required");
+        }
+        var food = foodRepository.findById(foodId)
+                .orElseThrow(() -> new GlobalException(ErrorCode.NOT_FOUND, "food not found"));
+        // Serialize full replacements of the same food without changing its catalog metadata.
+        entityManager.lock(food, LockModeType.PESSIMISTIC_WRITE);
+        var replacements = new LinkedHashMap<UUID, FoodNutrient>();
+        for (var input : request.nutrients()) {
+            validateFact(input);
+            if (replacements.containsKey(input.nutrientId()))
+                throw new GlobalException(ErrorCode.DATA_INVALID, "duplicate nutrient in food facts");
+            var nutrient = nutrientRepository.findById(input.nutrientId())
+                    .filter(n -> Boolean.TRUE.equals(n.getIsActive()))
+                    .orElseThrow(() -> new GlobalException(ErrorCode.DATA_INVALID, "nutrient is invalid or inactive"));
+            var unit = unitRepository.findById(input.basisUnitId())
+                    .filter(u -> Boolean.TRUE.equals(u.getIsActive()))
+                    .orElseThrow(() -> new GlobalException(ErrorCode.DATA_INVALID, "basis unit is invalid or inactive"));
+            replacements.put(input.nutrientId(), FoodNutrient.builder().food(food).nutrient(nutrient)
+                    .amount(scale(input.amount())).basisQuantity(scale(input.basisQuantity())).basisUnit(unit).build());
+        }
+        var existing = foodNutrientRepository.findAllByFoodIdOrderByNutrientCodeAsc(foodId);
+        // Update existing rows in place so repeated PUTs cannot collide with the unique food/nutrient key.
+        for (var fact : existing) {
+            var replacement = replacements.remove(fact.getNutrient().getId());
+            if (replacement == null) foodNutrientRepository.delete(fact);
+            else {
+                fact.setAmount(replacement.getAmount());
+                fact.setBasisQuantity(replacement.getBasisQuantity());
+                fact.setBasisUnit(replacement.getBasisUnit());
+            }
+        }
+        foodNutrientRepository.saveAll(replacements.values());
+        foodNutrientRepository.flush();
+        return getAdminFoodNutrients(foodId);
+    }
+
+    @Override
+    public List<UnitResponse> getUnits() {
+        return unitRepository.findAllByIsActiveTrueOrderByCodeAsc().stream().map(nutritionMapper::toUnit).toList();
+    }
+
+    @Override
+    @Transactional
+    public UnitResponse createUnit(UnitRequest request) {
+        if (request == null || request.code() == null || request.code().isBlank()
+                || request.name() == null || request.name().isBlank()
+                || request.symbol() == null || request.symbol().isBlank()) {
+            throw new GlobalException(ErrorCode.DATA_INVALID, "unit definition is required");
+        }
+        if (unitRepository.findByCode(request.code()).isPresent())
+            throw new GlobalException(ErrorCode.CONFLICT, "unit code already exists");
+        try {
+            return nutritionMapper.toUnit(unitRepository.saveAndFlush(nutritionMapper.toUnitEntity(request)));
+        } catch (DataIntegrityViolationException duplicate) {
+            throw new GlobalException(ErrorCode.CONFLICT, "unit code already exists");
+        }
+    }
+
+    @Override
+    public List<NutrientResponse> getNutrients() {
+        return nutrientRepository.findAllByIsActiveTrueOrderByCodeAsc().stream().map(nutritionMapper::toNutrient).toList();
+    }
+
+    @Override
+    @Transactional
+    public NutrientResponse createNutrient(NutrientRequest request) {
+        if (request == null || request.code() == null || request.code().isBlank()
+                || request.name() == null || request.name().isBlank()
+                || request.unit() == null || request.unit().isBlank()) {
+            throw new GlobalException(ErrorCode.DATA_INVALID, "nutrient definition is required");
+        }
+        var standardUnit = Map.of("ENERGY", "kcal", "PROTEIN", "g", "CARBOHYDRATE", "g",
+                "FAT", "g", "SUGAR", "g", "FIBER", "g", "SODIUM", "mg").get(request.code());
+        if (standardUnit != null && !standardUnit.equals(request.unit().strip()))
+            throw new GlobalException(ErrorCode.DATA_INVALID, "nutrient unit must be " + standardUnit);
+        if (nutrientRepository.existsByCode(request.code()))
+            throw new GlobalException(ErrorCode.CONFLICT, "nutrient code already exists");
+        try {
+            return nutritionMapper.toNutrient(nutrientRepository.saveAndFlush(nutritionMapper.toNutrientEntity(request)));
+        } catch (DataIntegrityViolationException duplicate) {
+            throw new GlobalException(ErrorCode.CONFLICT, "nutrient code already exists");
+        }
+    }
 
     @Override
     public List<FoodNutrientResponse> getFoodNutrients(UUID foodId) {
@@ -145,6 +256,18 @@ public class NutritionService implements INutrition {
         }
         return ingredient.getQuantity().multiply(factor).multiply(fact.getAmount())
                 .divide(fact.getBasisQuantity(), PRECISION);
+    }
+
+    private void validateFact(FoodNutrientsRequest.Fact input) {
+        if (input == null || input.nutrientId() == null || input.basisUnitId() == null
+                || input.amount() == null || input.basisQuantity() == null
+                || input.amount().signum() < 0 || input.basisQuantity().signum() <= 0) {
+            throw new GlobalException(ErrorCode.DATA_INVALID, "nutrient fact values are invalid");
+        }
+    }
+
+    private BigDecimal scale(BigDecimal value) {
+        return value.setScale(4, RoundingMode.HALF_UP);
     }
 
     private BigDecimal conversionFactor(Unit from, Unit to) {

@@ -3,6 +3,7 @@ package com.nqt.nutelyt_be.specification;
 import com.nqt.nutelyt_be.entity.Food;
 import com.nqt.nutelyt_be.entity.FoodAlias;
 import com.nqt.nutelyt_be.model.request.FoodSearchRequest;
+import com.nqt.nutelyt_be.model.request.AdminFoodSearchRequest;
 import jakarta.persistence.criteria.Predicate;
 import jakarta.persistence.criteria.Root;
 import jakarta.persistence.criteria.Subquery;
@@ -16,9 +17,19 @@ public final class FoodSpecification {
     }
 
     public static Specification<Food> activeCatalog(FoodSearchRequest request, String normalizedSearch) {
+        return catalog(request, normalizedSearch, Boolean.TRUE);
+    }
+
+    public static Specification<Food> adminCatalog(AdminFoodSearchRequest request, String normalizedSearch) {
+        return catalog(request, normalizedSearch, request.getIsActive());
+    }
+
+    private static Specification<Food> catalog(FoodSearchRequest request, String normalizedSearch, Boolean isActive) {
         return (root, query, criteriaBuilder) -> {
             ArrayList<Predicate> predicates = new ArrayList<>();
-            predicates.add(criteriaBuilder.isTrue(root.get("isActive")));
+            if (isActive != null) {
+                predicates.add(criteriaBuilder.equal(root.get("isActive"), isActive));
+            }
 
             if (request.getType() != null) {
                 predicates.add(criteriaBuilder.equal(root.get("type"), request.getType()));
