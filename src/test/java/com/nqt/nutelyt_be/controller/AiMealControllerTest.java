@@ -1,0 +1,152 @@
+package com.nqt.nutelyt_be.controller;
+import com.nqt.nutelyt_be.service.interfaces.*;
+import jakarta.servlet.Filter;
+import org.junit.jupiter.api.*;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.*;
+import org.springframework.mock.web.MockServletContext;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.context.support.AnnotationConfigWebApplicationContext;
+import java.util.*;
+import static org.mockito.Mockito.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+class AiMealControllerTest {
+    private AnnotationConfigWebApplicationContext context;
+    private MockMvc mvc;
+    @TestConfiguration
+    @Import({FoodRecipeControllerTest.Config.class, AiConversationController.class, FoodAnalysisController.class,
+            MealLogController.class, MealRecommendationController.class, RecipeAdjustmentController.class})
+    static class Config {
+        @Bean IFoodAnalysis analyses() { return mock(IFoodAnalysis.class); }
+        @Bean IMealLog meals() { return mock(IMealLog.class); }
+        @Bean IAiConversation conversations() { return mock(IAiConversation.class); }
+        @Bean IMealRecommendation recommendations() { return mock(IMealRecommendation.class); }
+        @Bean IRecipeAdjustment adjustments() { return mock(IRecipeAdjustment.class); }
+    }
+    @BeforeEach void setup() {
+        context = new AnnotationConfigWebApplicationContext();
+        context.setServletContext(new MockServletContext()); context.register(Config.class); context.refresh();
+        mvc = MockMvcBuilders.webAppContextSetup(context)
+                .addFilters(context.getBean("springSecurityFilterChain", Filter.class)).build();
+    }
+    @AfterEach void close() { context.close(); }
+
+    @Test void routesRequireAuthenticationAndTheCorrectRole() throws Exception {
+        String id = UUID.randomUUID().toString();
+        for (String route : List.of("/api/ai/conversations", "/api/meal-analysis", "/api/meal-logs", "/api/meal-recommendations",
+                "/api/ai/conversations/" + id + "/messages", "/api/meal-analysis/" + id + "/adjust-recipe",
+                "/api/meal-analysis/" + id + "/eating-out-guidance", "/api/meal-analysis/" + id + "/decision")) {
+            mvc.perform(post(route).contentType("application/json").content("{}")).andExpect(status().isUnauthorized());
+        }
+        for (String route : List.of("/api/dashboard", "/api/analysis-history", "/api/meal-logs", "/api/meal-analysis/" + id,
+                "/api/ai/conversations", "/api/ai/conversations/" + id + "/messages", "/api/recipe-adjustments/" + id)) {
+            mvc.perform(get(route).header("Authorization", "Bearer other")).andExpect(status().isForbidden());
+            mvc.perform(get(route).header("Authorization", "Bearer client")).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.success").value(true));
+        }
+    }
+
+    @Test void invalidInputsAreRejectedBeforeCallingServices() throws Exception {
+        for (String route : List.of("/api/meal-analysis", "/api/meal-logs", "/api/meal-recommendations",
+                "/api/ai/conversations/" + UUID.randomUUID() + "/messages",
+                "/api/meal-analysis/" + UUID.randomUUID() + "/adjust-recipe")) {
+            mvc.perform(post(route).header("Authorization", "Bearer client").contentType("application/json").content("{}"))
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.success").value(false));
+        }
+        mvc.perform(get("/api/dashboard?days=30").header("Authorization", "Bearer client")).andExpect(status().isBadRequest());
+        mvc.perform(get("/api/analysis-history?size=101").header("Authorization", "Bearer client")).andExpect(status().isBadRequest());
+        mvc.perform(post("/api/meal-analysis").header("Authorization", "Bearer client").contentType("application/json")
+                .content("{\"eatingContext\":\"HOME_CUSTOM\",\"servingAmount\":1}")).andExpect(status().isBadRequest());
+        verifyNoInteractions(context.getBean(IFoodAnalysis.class), context.getBean(IMealLog.class),
+                context.getBean(IMealRecommendation.class), context.getBean(IRecipeAdjustment.class), context.getBean(IAiConversation.class));
+    }
+
+    @Test void writeRoutesRejectAnUnrelatedRoleBeforeCallingServices() throws Exception {
+        String id = UUID.randomUUID().toString();
+        Map<String, String> requests = Map.of(
+                "/api/ai/conversations", "{}",
+                "/api/meal-analysis", "{\"eatingContext\":\"HOME_CUSTOM\",\"recipeId\":\"" + id + "\",\"servingAmount\":1}",
+                "/api/meal-logs", "{\"analysisId\":\"" + id + "\",\"clientRequestId\":\"" + id
+                        + "\",\"servingAmount\":1,\"mealType\":\"DINNER\",\"consumedAt\":\"2026-01-01T00:00:00Z\"}",
+                "/api/meal-recommendations", "{\"eatingContext\":\"HOME_RECOMMENDATION\",\"recommendationInputMode\":\"AI_AUTO\",\"limit\":3}",
+                "/api/ai/conversations/" + id + "/messages", "{\"content\":\"Dinner ideas\"}",
+                "/api/meal-analysis/" + id + "/adjust-recipe", "{\"instruction\":\"Reduce salt\"}",
+                "/api/meal-analysis/" + id + "/eating-out-guidance", "{}",
+                "/api/meal-analysis/" + id + "/decision", "{\"decision\":\"NOT_EAT\"}");
+        for (var request : requests.entrySet()) {
+            mvc.perform(post(request.getKey()).header("Authorization", "Bearer other")
+                            .contentType("application/json").content(request.getValue()))
+                    .andExpect(status().isForbidden()).andExpect(jsonPath("$.success").value(false));
+        }
+        verifyNoInteractions(context.getBean(IFoodAnalysis.class), context.getBean(IMealLog.class),
+                context.getBean(IMealRecommendation.class), context.getBean(IRecipeAdjustment.class), context.getBean(IAiConversation.class));
+    }
+
+    @Test void measuredFoodRequiresOneSelectorAndACompleteValidPortion() throws Exception {
+        String foodId = UUID.randomUUID().toString();
+        String unitId = UUID.randomUUID().toString();
+        String base = "{\"eatingContext\":\"HOME_CUSTOM\",\"servingAmount\":1,";
+        for (String selection : List.of(
+                "\"foodId\":\"" + foodId + "\"",
+                "\"foodId\":\"" + foodId + "\",\"quantity\":100",
+                "\"foodId\":\"" + foodId + "\",\"unitId\":\"" + unitId + "\"",
+                "\"foodId\":\"" + foodId + "\",\"quantity\":0,\"unitId\":\"" + unitId + "\"",
+                "\"foodId\":\"" + foodId + "\",\"quantity\":1000001,\"unitId\":\"" + unitId + "\"",
+                "\"foodId\":\"" + foodId + "\",\"quantity\":0.00001,\"unitId\":\"" + unitId + "\"",
+                "\"recipeId\":\"" + foodId + "\",\"quantity\":100,\"unitId\":\"" + unitId + "\"",
+                "\"recipeId\":\"" + foodId + "\",\"dishName\":\"Soup\"",
+                "\"recipeId\":\"" + foodId + "\",\"foodId\":\"" + foodId + "\",\"quantity\":100,\"unitId\":\"" + unitId + "\"")) {
+            mvc.perform(post("/api/meal-analysis").header("Authorization", "Bearer client")
+                            .contentType("application/json").content(base + selection + "}"))
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.success").value(false));
+        }
+        verifyNoInteractions(context.getBean(IFoodAnalysis.class));
+        mvc.perform(post("/api/meal-analysis").header("Authorization", "Bearer client")
+                        .contentType("application/json").content(base + "\"foodId\":\"" + foodId
+                                + "\",\"quantity\":100,\"unitId\":\"" + unitId + "\"}"))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.success").value(true));
+        UUID userId = UUID.fromString(context.getBean(JwtDecoder.class).decode("client").getSubject());
+        verify(context.getBean(IFoodAnalysis.class)).analyze(eq(userId), argThat(request ->
+                UUID.fromString(foodId).equals(request.foodId()) && UUID.fromString(unitId).equals(request.unitId())
+                        && request.quantity().compareTo(new java.math.BigDecimal("100")) == 0));
+    }
+
+    @Test void recommendationIngredientsMustIdentifyAFoodOrProvideAName() throws Exception {
+        String base = "{\"eatingContext\":\"HOME_RECOMMENDATION\",\"recommendationInputMode\":\"BY_INGREDIENTS\",\"limit\":3,\"ingredients\":[";
+        for (String ingredient : List.of("null", "{}", "{\"name\":\"   \"}")) {
+            mvc.perform(post("/api/meal-recommendations").header("Authorization", "Bearer client")
+                            .contentType("application/json").content(base + ingredient + "]}"))
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.success").value(false));
+        }
+        verifyNoInteractions(context.getBean(IMealRecommendation.class));
+        for (String ingredient : List.of("{\"foodId\":\"" + UUID.randomUUID() + "\"}", "{\"name\":\"beans\"}")) {
+            mvc.perform(post("/api/meal-recommendations").header("Authorization", "Bearer client")
+                            .contentType("application/json").content(base + ingredient + "]}"))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.success").value(true));
+        }
+        UUID userId = UUID.fromString(context.getBean(JwtDecoder.class).decode("client").getSubject());
+        verify(context.getBean(IMealRecommendation.class), times(2)).recommend(eq(userId), any());
+    }
+
+    @Test void malformedAuthenticatedSubjectReturnsUnauthorizedBeforeServices() throws Exception {
+        when(context.getBean(JwtDecoder.class).decode("malformed-subject")).thenReturn(
+                Jwt.withTokenValue("malformed-subject").header("alg", "HS512").subject("not-a-uuid").claim("role", "CLIENT").build());
+        mvc.perform(get("/api/dashboard").header("Authorization", "Bearer malformed-subject"))
+                .andExpect(status().isUnauthorized()).andExpect(jsonPath("$.success").value(false));
+        verifyNoInteractions(context.getBean(IMealLog.class));
+    }
+
+    @Test void validAnalysisAndConversationRequestsUseApiWrapper() throws Exception {
+        mvc.perform(post("/api/meal-analysis").header("Authorization", "Bearer client").contentType("application/json")
+                .content("{\"eatingContext\":\"HOME_CUSTOM\",\"recipeId\":\"" + UUID.randomUUID() + "\",\"servingAmount\":1}"))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.success").value(true));
+        mvc.perform(post("/api/ai/conversations").header("Authorization", "Bearer admin").contentType("application/json")
+                .content("{\"title\":\"Bữa tối\"}"))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.success").value(true));
+    }
+}

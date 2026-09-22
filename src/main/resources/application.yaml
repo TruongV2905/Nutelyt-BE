@@ -94,6 +94,15 @@ spring:
     restart:
       enabled: true
 
+  # =========================
+  # Spring AI / Google Gemini
+  # =========================
+  # SpringAiConfig creates the model lazily from app.ai only when enabled.
+  # Disable the starter's default model to preserve the missing-key fallback.
+  ai:
+    model:
+      chat: none
+
 
 # =========================
 # Server
@@ -123,6 +132,23 @@ springdoc:
 # Application Properties
 # =========================
 app:
+  ai:
+    enabled: ${GEMINI_ENABLED:false}
+    api-key: ${GEMINI_API_KEY:}
+    model: ${GEMINI_MODEL:}
+    base-url: ${GEMINI_BASE_URL:https://generativelanguage.googleapis.com/v1beta}
+    timeout-seconds: ${GEMINI_TIMEOUT_SECONDS:15}
+    retries: ${GEMINI_RETRIES:1}
+    max-output-tokens: ${GEMINI_MAX_OUTPUT_TOKENS:2048}
+    circuit-failure-threshold: ${GEMINI_CIRCUIT_FAILURE_THRESHOLD:3}
+    circuit-open-seconds: ${GEMINI_CIRCUIT_OPEN_SECONDS:60}
+    candidate-limit: ${AI_CANDIDATE_LIMIT:100}
+    timezone: Asia/Ho_Chi_Minh
+
+  dataset:
+    import-enabled: ${DATASET_IMPORT_ENABLED:false}
+    base-path: ${DATASET_BASE_PATH:data/seed}
+    batch-size: ${DATASET_BATCH_SIZE:500}
 
   sepay:
     enabled: ${SEPAY_ENABLED:false}

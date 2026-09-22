@@ -1,0 +1,173 @@
+package com.nqt.nutelyt_be.service.implement;
+
+import com.nqt.nutelyt_be.constant.*;
+import com.nqt.nutelyt_be.dataimport.service.FoodNameNormalizer;
+import com.nqt.nutelyt_be.entity.*;
+import com.nqt.nutelyt_be.exception.GlobalException;
+import com.nqt.nutelyt_be.mapper.*;
+import com.nqt.nutelyt_be.model.request.*;
+import com.nqt.nutelyt_be.model.response.*;
+import com.nqt.nutelyt_be.repository.*;
+import com.nqt.nutelyt_be.service.interfaces.INutrition;
+import com.nqt.nutelyt_be.specification.RecipeSpecification;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import java.math.*;
+import java.util.*;
+
+@Service @RequiredArgsConstructor
+public class MealDataService {
+    private final RecipeRepository recipes;
+    private final FoodRepository foods;
+    private final UnitRepository units;
+    private final RecipeIngredientRepository ingredients;
+    private final RecipeStepRepository steps;
+    private final HealthProfileRepository profiles;
+    private final RecipeMapper recipeMapper;
+    private final INutrition nutrition;
+    private final FoodNameNormalizer normalizer;
+    private final HealthRuleEngine rules;
+    private final MealInteractionStrategyFactory strategies;
+
+    @Transactional(readOnly = true)
+    public Prepared prepare(UUID userId, FoodAnalysisRequest request) {
+        if (!request.isSelectionValid()) throw new GlobalException(ErrorCode.DATA_INVALID, "select a recipe, dish name or measured food");
+        if (request.foodId() != null) {
+            Food food = foods.findByIdAndIsActiveTrue(request.foodId()).orElseThrow(() -> new GlobalException(ErrorCode.NOT_FOUND));
+            Unit unit = units.findById(request.unitId()).filter(u -> Boolean.TRUE.equals(u.getIsActive()))
+                    .orElseThrow(() -> new GlobalException(ErrorCode.DATA_INVALID, "invalid portion unit"));
+            // An in-memory measured portion, never a fabricated or persisted recipe.
+            Recipe portion = Recipe.builder().food(food).name(food.getName()).description(food.getDescription()).servings(1).build();
+            portion.getIngredients().add(RecipeIngredient.builder().food(food).quantity(request.quantity()).unit(unit)
+                    .rawText(request.quantity().toPlainString() + " " + unit.getSymbol() + " " + food.getName()).build());
+            return prepareRecipe(userId, portion, request.eatingContext(), request.servingAmount());
+        }
+        Recipe recipe = resolve(userId, request.recipeId(), request.dishName());
+        return prepareRecipe(userId, recipe, request.eatingContext(), request.servingAmount());
+    }
+
+    @Transactional(readOnly = true)
+    public Prepared prepareRecipe(UUID userId, Recipe recipe, EatingContext context, BigDecimal servings) {
+        var strategy = strategies.get(context);
+        List<RecipeIngredient> items = recipe.getId() == null ? recipe.getIngredients()
+                : ingredients.findAllByRecipeIdOrderByDisplayOrderAsc(recipe.getId());
+        RecipeDetailResponse detail = recipeMapper.toDetail(recipe);
+        detail.setIngredients(items.stream().map(recipeMapper::toIngredient).toList());
+        detail.setSteps((recipe.getId() == null ? recipe.getSteps()
+                : steps.findAllByRecipeIdOrderByStepNumberAsc(recipe.getId())).stream().map(recipeMapper::toStep).toList());
+        detail.setNutrition(nutrition.calculateRecipe(items, recipe.getServings()));
+        var values = scale(detail.getNutrition(), servings, context);
+        var profile = context(userId);
+        var assessment = rules.evaluate(profile, items, values);
+        boolean caution = assessment.observations().stream().anyMatch(o -> o.scoreDelta() < 0);
+        PortionResponse portion = new PortionResponse(
+                assessment.score() == null ? null : caution ? new BigDecimal("0.5") : BigDecimal.ONE,
+                assessment.score() == null ? null : BigDecimal.ONE, "SERVING",
+                assessment.score() == null ? DataConfidence.UNKNOWN : DataConfidence.ESTIMATED,
+                assessment.observations().stream().filter(o -> o.scoreDelta() < 0).map(AssessmentResponse.Observation::code).distinct().toList());
+        List<String> actions = recipe.getSourceType() == null
+                ? strategy.actions().stream().filter(action -> !action.equals("ADJUST_RECIPE")).toList() : strategy.actions();
+        return new Prepared(recipe, items, detail, profile, values, assessment, portion, actions);
+    }
+
+    @Transactional(readOnly = true)
+    public List<RecommendationPrepared> prepareRecommendationRecipes(List<Recipe> candidates,
+            UserNutritionContext profile) {
+        if (candidates.isEmpty()) return List.of();
+        var itemsByRecipe = ingredients.findAllByRecipeIdInOrderByDisplayOrderAsc(
+                candidates.stream().map(Recipe::getId).toList()).stream()
+                .collect(java.util.stream.Collectors.groupingBy(item -> item.getRecipe().getId()));
+        var nutritionByRecipe = nutrition.calculateRecipes(candidates, itemsByRecipe);
+        return candidates.stream().map(recipe -> {
+            var items = itemsByRecipe.getOrDefault(recipe.getId(), List.of());
+            var values = scale(nutritionByRecipe.get(recipe.getId()), BigDecimal.ONE, EatingContext.HOME_RECOMMENDATION);
+            return new RecommendationPrepared(recipe, items, values, rules.evaluate(profile, items, values));
+        }).toList();
+    }
+
+    public record RecommendationPrepared(Recipe recipe, List<RecipeIngredient> ingredients,
+            Map<String, NutrientValue> nutrients, AssessmentResponse assessment) {}
+
+    @Transactional(readOnly = true)
+    public List<Prepared> prepareChatRecipes(UUID userId, String dishName, EatingContext context, int limit) {
+        if (dishName == null || dishName.isBlank()) return List.of();
+        return findDishes(dishName, Math.clamp(limit, 1, 3)).stream()
+                .map(recipe -> prepareRecipe(userId, recipe,
+                        context == null ? EatingContext.HOME_CUSTOM : context, BigDecimal.ONE)).toList();
+    }
+
+    @Transactional(readOnly = true)
+    public UserNutritionContext context(UUID userId) {
+        var profile = profiles.findByUserId(userId);
+        if (profile.isEmpty()) return new UserNutritionContext(null, null, Set.of(), Set.of(), Set.of(), Set.of(), false);
+        var p = profile.get();
+        return new UserNutritionContext(p.getDiet() == null ? null : p.getDiet().getCode(),
+                p.getHealthGoal() == null ? null : p.getHealthGoal().getCode(),
+                p.getMedicalConditions().stream().map(MedicalCondition::getCode).collect(java.util.stream.Collectors.toSet()),
+                p.getAllergies().stream().map(Allergy::getId).collect(java.util.stream.Collectors.toSet()),
+                p.getAllergies().stream().map(a -> new UserNutritionContext.AllergyContext(a.getCode(), a.getName()))
+                        .collect(java.util.stream.Collectors.toSet()),
+                Set.copyOf(p.getCustomAllergies()), true);
+    }
+
+    public Map<String, NutrientValue> scale(RecipeNutritionResponse base, BigDecimal servings, EatingContext context) {
+        var result = new TreeMap<String, NutrientValue>();
+        Map.of("ENERGY", "kcal", "PROTEIN", "g", "CARBOHYDRATE", "g", "FAT", "g",
+                "SUGAR", "g", "SODIUM", "mg", "FIBER", "g")
+                .forEach((code, unit) -> result.put(code, new NutrientValue(unit, null, DataConfidence.UNKNOWN)));
+        for (var nutrient : base.getNutrients()) {
+            BigDecimal amount = nutrient.getPerServingAmount() == null ? null
+                    : nutrient.getPerServingAmount().multiply(servings).setScale(4, RoundingMode.HALF_UP);
+            result.put(nutrient.getCode(), new NutrientValue(nutrient.getUnit(), amount,
+                    amount == null ? DataConfidence.UNKNOWN : strategies.get(context).confidence(nutrient.getConfidence())));
+        }
+        return result;
+    }
+
+    private Recipe resolve(UUID userId, UUID recipeId, String name) {
+        if (recipeId != null) {
+            Recipe recipe = recipes.findById(recipeId).orElseThrow(() -> new GlobalException(ErrorCode.NOT_FOUND));
+            boolean publicRecipe = recipe.getOwner() == null && RecipeSpecification.publicSources().contains(recipe.getSourceType());
+            boolean owned = recipe.getOwner() != null && recipe.getOwner().getId().equals(userId);
+            if (!Boolean.TRUE.equals(recipe.getIsActive()) || !Boolean.TRUE.equals(recipe.getFood().getIsActive()) || !(publicRecipe || owned))
+                throw new GlobalException(ErrorCode.NOT_FOUND);
+            return recipe;
+        }
+        if (name == null || name.isBlank()) throw new GlobalException(ErrorCode.DATA_INVALID, "recipeId or dishName is required");
+        var matches = findDish(name);
+        if (matches.isEmpty()) throw new GlobalException(ErrorCode.NOT_FOUND, "dish could not be resolved");
+        if (matches.getTotalElements() > 1) throw new GlobalException(ErrorCode.CONFLICT, "ambiguous dish; select a recipeId from the catalog");
+        return matches.getContent().getFirst();
+    }
+
+    private org.springframework.data.domain.Page<Recipe> findDish(String name) {
+        return findDishes(name, 2);
+    }
+
+    private org.springframework.data.domain.Page<Recipe> findDishes(String name, int limit) {
+        String normalized = normalizer.normalize(name);
+        if (normalized == null || normalized.isBlank()) return org.springframework.data.domain.Page.empty();
+        var page = org.springframework.data.domain.PageRequest.of(0, limit,
+                org.springframework.data.domain.Sort.by("name").and(org.springframework.data.domain.Sort.by("id")));
+        var exact = recipes.findAll(RecipeSpecification.dishName(name, normalized, true), page);
+        return exact.isEmpty() ? recipes.findAll(RecipeSpecification.dishName(name, normalized, false), page) : exact;
+    }
+
+    public record Prepared(Recipe recipe, List<RecipeIngredient> ingredients, RecipeDetailResponse detail,
+            UserNutritionContext user, Map<String, NutrientValue> nutrients,
+            AssessmentResponse assessment, PortionResponse portion, List<String> actions) {
+        public Map<String, Object> aiContext() {
+            Map<String, Object> context = new LinkedHashMap<>();
+            context.put("dishName", detail.getName());
+            context.put("user", Map.of("diet", Objects.toString(user.dietCode(), ""),
+                    "goal", Objects.toString(user.goalCode(), ""), "conditions", user.medicalConditionCodes(),
+                    "allergies", user.allergies(),
+                    "customAllergies", user.customAllergies()));
+            context.put("nutrition", nutrients);
+            context.put("assessment", assessment);
+            context.put("portion", portion);
+            return context;
+        }
+    }
+}
