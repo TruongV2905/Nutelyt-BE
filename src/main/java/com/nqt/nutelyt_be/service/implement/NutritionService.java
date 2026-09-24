@@ -8,12 +8,20 @@ import com.nqt.nutelyt_be.model.request.NutrientRequest;
 import com.nqt.nutelyt_be.model.request.UnitRequest;
 import com.nqt.nutelyt_be.model.response.NutrientResponse;
 import com.nqt.nutelyt_be.model.response.UnitResponse;
+import com.nqt.nutelyt_be.model.response.NutritionImportResponse;
 import com.nqt.nutelyt_be.repository.FoodRepository;
 import com.nqt.nutelyt_be.repository.NutrientRepository;
 import com.nqt.nutelyt_be.repository.UnitRepository;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
+import jakarta.validation.ConstraintViolation;
+import jakarta.validation.Validation;
+import jakarta.validation.Validator;
+import org.apache.poi.ss.usermodel.DataFormatter;
+import org.apache.poi.ss.usermodel.Row;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.web.multipart.MultipartFile;
 import com.nqt.nutelyt_be.entity.FoodNutrient;
 import com.nqt.nutelyt_be.entity.Nutrient;
 import com.nqt.nutelyt_be.entity.Recipe;
@@ -25,6 +33,7 @@ import com.nqt.nutelyt_be.model.response.RecipeNutrientResponse;
 import com.nqt.nutelyt_be.model.response.RecipeNutritionResponse;
 import com.nqt.nutelyt_be.repository.FoodNutrientRepository;
 import com.nqt.nutelyt_be.service.interfaces.INutrition;
+import com.nqt.nutelyt_be.utils.ExcelUtil;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -36,6 +45,10 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.HashSet;
+import java.util.Comparator;
+import java.util.Locale;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -45,12 +58,18 @@ import java.util.stream.Collectors;
 @Transactional(readOnly = true)
 public class NutritionService implements INutrition {
     private static final MathContext PRECISION = MathContext.DECIMAL128;
+    private static final List<String> UNIT_IMPORT_HEADERS = List.of("code", "name", "symbol");
+    private static final List<String> NUTRIENT_IMPORT_HEADERS = List.of("code", "name", "unit", "description");
+    private static final Map<String, String> STANDARD_NUTRIENT_UNITS = Map.of(
+            "ENERGY", "kcal", "PROTEIN", "g", "CARBOHYDRATE", "g",
+            "FAT", "g", "SUGAR", "g", "FIBER", "g", "SODIUM", "mg");
     private final FoodNutrientRepository foodNutrientRepository;
     private final NutritionMapper nutritionMapper;
     private final FoodRepository foodRepository;
     private final UnitRepository unitRepository;
     private final NutrientRepository nutrientRepository;
     private final EntityManager entityManager;
+    private final ObjectProvider<Validator> validatorProvider;
 
     @Override
     public List<FoodNutrientResponse> getAdminFoodNutrients(UUID foodId) {
@@ -121,6 +140,32 @@ public class NutritionService implements INutrition {
     }
 
     @Override
+    @Transactional
+    public NutritionImportResponse importUnits(MultipartFile file, int sheetNumber) {
+        Set<String> fileCodes = new HashSet<>();
+        List<UnitRequest> requests = ExcelUtil.readExcel(file, sheetNumber, UNIT_IMPORT_HEADERS,
+                (row, formatter, headers) -> {
+                    if (isBlankRow(row, formatter, headers, UNIT_IMPORT_HEADERS)) return null;
+                    int rowNumber = row.getRowNum() + 1;
+                    var request = new UnitRequest(cell(row, formatter, headers, "code"),
+                            cell(row, formatter, headers, "name"), cell(row, formatter, headers, "symbol"));
+                    validateImportRequest(request, rowNumber);
+                    validateFileCode(fileCodes, request.code(), rowNumber, "unit");
+                    return request;
+                });
+        requireRows(requests, "unit");
+        List<String> existing = unitRepository.findAllByCodeIn(requests.stream().map(UnitRequest::code).toList())
+                .stream().map(Unit::getCode).sorted().toList();
+        requireNewCodes(existing, "unit");
+        try {
+            unitRepository.saveAllAndFlush(requests.stream().map(nutritionMapper::toUnitEntity).toList());
+        } catch (DataIntegrityViolationException duplicate) {
+            throw new GlobalException(ErrorCode.CONFLICT, "unit code already exists");
+        }
+        return new NutritionImportResponse(requests.size(), requests.size());
+    }
+
+    @Override
     public List<NutrientResponse> getNutrients() {
         return nutrientRepository.findAllByIsActiveTrueOrderByCodeAsc().stream().map(nutritionMapper::toNutrient).toList();
     }
@@ -133,10 +178,7 @@ public class NutritionService implements INutrition {
                 || request.unit() == null || request.unit().isBlank()) {
             throw new GlobalException(ErrorCode.DATA_INVALID, "nutrient definition is required");
         }
-        var standardUnit = Map.of("ENERGY", "kcal", "PROTEIN", "g", "CARBOHYDRATE", "g",
-                "FAT", "g", "SUGAR", "g", "FIBER", "g", "SODIUM", "mg").get(request.code());
-        if (standardUnit != null && !standardUnit.equals(request.unit().strip()))
-            throw new GlobalException(ErrorCode.DATA_INVALID, "nutrient unit must be " + standardUnit);
+        validateStandardNutrientUnit(request);
         if (nutrientRepository.existsByCode(request.code()))
             throw new GlobalException(ErrorCode.CONFLICT, "nutrient code already exists");
         try {
@@ -144,6 +186,88 @@ public class NutritionService implements INutrition {
         } catch (DataIntegrityViolationException duplicate) {
             throw new GlobalException(ErrorCode.CONFLICT, "nutrient code already exists");
         }
+    }
+
+    @Override
+    @Transactional
+    public NutritionImportResponse importNutrients(MultipartFile file, int sheetNumber) {
+        Set<String> fileCodes = new HashSet<>();
+        List<NutrientRequest> requests = ExcelUtil.readExcel(file, sheetNumber, NUTRIENT_IMPORT_HEADERS,
+                (row, formatter, headers) -> {
+                    if (isBlankRow(row, formatter, headers, NUTRIENT_IMPORT_HEADERS)) return null;
+                    int rowNumber = row.getRowNum() + 1;
+                    String description = cell(row, formatter, headers, "description");
+                    var request = new NutrientRequest(cell(row, formatter, headers, "code"),
+                            cell(row, formatter, headers, "name"), cell(row, formatter, headers, "unit"),
+                            description.isBlank() ? null : description);
+                    validateImportRequest(request, rowNumber);
+                    validateStandardNutrientUnit(request);
+                    validateFileCode(fileCodes, request.code(), rowNumber, "nutrient");
+                    return request;
+                });
+        requireRows(requests, "nutrient");
+        List<String> existing = nutrientRepository.findAllByCodeIn(
+                        requests.stream().map(NutrientRequest::code).toList())
+                .stream().map(Nutrient::getCode).sorted().toList();
+        requireNewCodes(existing, "nutrient");
+        try {
+            nutrientRepository.saveAllAndFlush(requests.stream().map(nutritionMapper::toNutrientEntity).toList());
+        } catch (DataIntegrityViolationException duplicate) {
+            throw new GlobalException(ErrorCode.CONFLICT, "nutrient code already exists");
+        }
+        return new NutritionImportResponse(requests.size(), requests.size());
+    }
+
+    private void validateStandardNutrientUnit(NutrientRequest request) {
+        String standardUnit = STANDARD_NUTRIENT_UNITS.get(request.code());
+        if (standardUnit != null && !standardUnit.equals(request.unit().strip()))
+            throw new GlobalException(ErrorCode.DATA_INVALID, "nutrient unit must be " + standardUnit);
+    }
+
+    private <T> void validateImportRequest(T request, int rowNumber) {
+        Validator validator = validatorProvider.getIfAvailable(
+                () -> Validation.buildDefaultValidatorFactory().getValidator());
+        Set<ConstraintViolation<T>> violations = validator.validate(request);
+        if (violations.isEmpty()) return;
+        String details = violations.stream()
+                .sorted(Comparator.comparing(violation -> violation.getPropertyPath().toString()))
+                .map(violation -> violation.getPropertyPath() + ": " + validationMessage(violation.getMessage()))
+                .collect(Collectors.joining(", "));
+        throw new GlobalException(ErrorCode.DATA_INVALID, "row " + rowNumber + ": " + details);
+    }
+
+    private String validationMessage(String key) {
+        try {
+            return ErrorCode.valueOf(key).getMessage();
+        } catch (IllegalArgumentException | NullPointerException ignored) {
+            return ErrorCode.VALIDATION_ERROR.getMessage();
+        }
+    }
+
+    private void validateFileCode(Set<String> fileCodes, String code, int rowNumber, String type) {
+        if (!fileCodes.add(code.toLowerCase(Locale.ROOT)))
+            throw new GlobalException(ErrorCode.CONFLICT,
+                    "row " + rowNumber + ": duplicate " + type + " code " + code);
+    }
+
+    private void requireRows(List<?> requests, String type) {
+        if (requests.isEmpty())
+            throw new GlobalException(ErrorCode.DATA_INVALID, "Excel file does not contain any " + type + " data");
+    }
+
+    private void requireNewCodes(List<String> existing, String type) {
+        if (!existing.isEmpty())
+            throw new GlobalException(ErrorCode.CONFLICT,
+                    type + " codes already exist: " + String.join(", ", existing));
+    }
+
+    private boolean isBlankRow(Row row, DataFormatter formatter, Map<String, Integer> headers,
+            List<String> expectedHeaders) {
+        return expectedHeaders.stream().allMatch(header -> cell(row, formatter, headers, header).isBlank());
+    }
+
+    private String cell(Row row, DataFormatter formatter, Map<String, Integer> headers, String header) {
+        return ExcelUtil.getCellValue(row, formatter, headers, header);
     }
 
     @Override

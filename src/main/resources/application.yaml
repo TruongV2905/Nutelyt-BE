@@ -196,6 +196,9 @@ app:
     allowed-origins:
       - http://localhost:5173
       - http://localhost:3000
+      - http://localhost:8081
+      - https://washcloth-rentable-negotiate.ngrok-free.dev
+      - http://washcloth-rentable-negotiate.ngrok-free.dev
 
     allowed-methods:
       - GET
@@ -208,12 +211,13 @@ app:
     allowed-headers:
       - Authorization
       - Content-Type
-      - Accept
+      - ngrok-skip-browser-warning
 
     exposed-headers:
       - Authorization
 
     allow-credentials: true
+
     max-age: 3600
 
 

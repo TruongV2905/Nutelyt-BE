@@ -13,11 +13,14 @@ import com.nqt.nutelyt_be.repository.NutrientRepository;
 import com.nqt.nutelyt_be.repository.UnitRepository;
 import com.nqt.nutelyt_be.service.interfaces.INutrition;
 import org.junit.jupiter.api.*;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.orm.jpa.JpaTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
+import java.io.ByteArrayOutputStream;
 import java.util.List;
 import java.util.UUID;
 
@@ -104,6 +107,45 @@ class AdminNutritionIntegrationTest {
         });
         assertCode(ErrorCode.DATA_INVALID, () -> nutrition.replaceFoodNutrients(foodId, facts(proteinId, "10")));
         assertTrue(nutrition.getUnits().isEmpty());
+    }
+
+    @Test
+    void importsUnitsAndNutrientsFromExcelAtomically() throws Exception {
+        var unitResult = nutrition.importUnits(excel("units.xlsx",
+                new String[]{"code", "name", "symbol"},
+                new String[][]{{"KILOGRAM", "Kilogram", "kg"}, {"LITER", "Liter", "l"}}), 1);
+        assertEquals(2, unitResult.totalRows());
+        assertEquals(2, unitResult.importedCount());
+
+        var nutrientResult = nutrition.importNutrients(excel("nutrients.xlsx",
+                new String[]{"code", "name", "unit", "description"},
+                new String[][]{{"ENERGY", "Energy", "kcal", "Energy content"},
+                        {"FIBER", "Fiber", "g", ""}}), 1);
+        assertEquals(2, nutrientResult.importedCount());
+        assertTrue(context.getBean(UnitRepository.class).findByCode("KILOGRAM").isPresent());
+        assertTrue(context.getBean(NutrientRepository.class).existsByCode("ENERGY"));
+
+        var duplicate = excel("duplicate.xlsx", new String[]{"code", "name", "symbol"},
+                new String[][]{{"CUP", "Cup", "cup"}, {"CUP", "Other cup", "c"}});
+        assertCode(ErrorCode.CONFLICT, () -> nutrition.importUnits(duplicate, 1));
+        assertTrue(context.getBean(UnitRepository.class).findByCode("CUP").isEmpty());
+    }
+
+    private MockMultipartFile excel(String filename, String[] headers, String[][] rows) throws Exception {
+        try (var workbook = new XSSFWorkbook(); var output = new ByteArrayOutputStream()) {
+            var sheet = workbook.createSheet("data");
+            var headerRow = sheet.createRow(0);
+            for (int column = 0; column < headers.length; column++)
+                headerRow.createCell(column).setCellValue(headers[column]);
+            for (int rowIndex = 0; rowIndex < rows.length; rowIndex++) {
+                var row = sheet.createRow(rowIndex + 1);
+                for (int column = 0; column < rows[rowIndex].length; column++)
+                    row.createCell(column).setCellValue(rows[rowIndex][column]);
+            }
+            workbook.write(output);
+            return new MockMultipartFile("file", filename,
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", output.toByteArray());
+        }
     }
 
     private FoodNutrientsRequest facts(UUID nutrientId, String amount) {

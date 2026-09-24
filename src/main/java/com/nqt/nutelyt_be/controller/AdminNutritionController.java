@@ -10,9 +10,14 @@ import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springdoc.core.annotations.ParameterObject;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
+import com.nqt.nutelyt_be.model.request.ExcelImportRequest;
+import io.swagger.v3.oas.annotations.Parameter;
 
 import java.util.List;
 import java.util.UUID;
@@ -38,6 +43,16 @@ public class AdminNutritionController {
         return ResponseEntity.status(201).body(APIResponse.response(201, "create unit successfully", nutrition.createUnit(request), true));
     }
 
+    @PostMapping(value = "/units/import", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @Operation(summary = "Import quantity units from Excel", description = "Required headers: code, name, symbol. sheetNumber starts at 1 and defaults to 1")
+    public ResponseEntity<APIResponse<NutritionImportResponse>> importUnits(
+            @Parameter(description = "Excel file containing unit definitions", required = true)
+            @RequestPart("file") MultipartFile file,
+            @ParameterObject @ModelAttribute @Valid ExcelImportRequest request) {
+        var response = nutrition.importUnits(file, request.getSheetNumber());
+        return ResponseEntity.ok(APIResponse.response(200, "import units successfully", response, true));
+    }
+
     @GetMapping("/nutrients")
     @Operation(summary = "List active nutrient definitions")
     public ResponseEntity<APIResponse<List<NutrientResponse>>> nutrients() {
@@ -48,6 +63,16 @@ public class AdminNutritionController {
     @Operation(summary = "Create a nutrient definition", description = "Core nutrient codes require their canonical units")
     public ResponseEntity<APIResponse<NutrientResponse>> createNutrient(@RequestBody @Valid NutrientRequest request) {
         return ResponseEntity.status(201).body(APIResponse.response(201, "create nutrient successfully", nutrition.createNutrient(request), true));
+    }
+
+    @PostMapping(value = "/nutrients/import", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @Operation(summary = "Import nutrient definitions from Excel", description = "Required headers: code, name, unit, description. sheetNumber starts at 1 and defaults to 1")
+    public ResponseEntity<APIResponse<NutritionImportResponse>> importNutrients(
+            @Parameter(description = "Excel file containing nutrient definitions", required = true)
+            @RequestPart("file") MultipartFile file,
+            @ParameterObject @ModelAttribute @Valid ExcelImportRequest request) {
+        var response = nutrition.importNutrients(file, request.getSheetNumber());
+        return ResponseEntity.ok(APIResponse.response(200, "import nutrients successfully", response, true));
     }
 
     @PutMapping("/foods/{foodId}/nutrients")

@@ -8,5 +8,6 @@ import java.util.UUID;
 
 public interface NutrientRepository extends JpaRepository<Nutrient, UUID> {
     boolean existsByCode(String code);
+    List<Nutrient> findAllByCodeIn(List<String> codes);
     List<Nutrient> findAllByIsActiveTrueOrderByCodeAsc();
 }
