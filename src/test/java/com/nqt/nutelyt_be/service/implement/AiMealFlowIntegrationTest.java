@@ -61,13 +61,7 @@ class AiMealFlowIntegrationTest {
         @Bean EntityManager entityManager(EntityManagerFactory factory) { return SharedEntityManagerCreator.createSharedEntityManager(factory); }
         @Bean ObjectMapper objectMapper() { return JsonMapper.builder().build(); }
         @Bean AiNutritionProperties aiNutritionProperties() {
-            var properties = new AiNutritionProperties();
-            var rule = new AiNutritionProperties.NutrientRule();
-            rule.setCode("TEST_ENERGY"); rule.setNutrientCode("ENERGY"); rule.setUnit("kcal");
-            rule.setReferencePerMeal(new BigDecimal("1000")); rule.setGoalCodes(Set.of("MAINTAIN"));
-            rule.setReference("Synthetic test threshold, not a clinical reference");
-            properties.setNutrientRules(List.of(rule));
-            return properties;
+            return new AiNutritionProperties();
         }
         @Bean IAiProvider provider() {
             IAiProvider provider = mock(IAiProvider.class);
@@ -83,6 +77,11 @@ class AiMealFlowIntegrationTest {
         tx = new TransactionTemplate(context.getBean(JpaTransactionManager.class));
         em = context.getBean("entityManager", EntityManager.class);
         tx.executeWithoutResult(status -> {
+            var rule = new NutrientRule();
+            rule.setCode("TEST_ENERGY"); rule.setNutrientCode("ENERGY"); rule.setUnit("kcal");
+            rule.setReferencePerMeal(new BigDecimal("1000")); rule.setGoalCodes(Set.of("MAINTAIN"));
+            rule.setReference("Synthetic test threshold, not a clinical reference");
+            em.persist(rule);
             User user = user("client"); em.persist(user); userId = user.getId();
             User other = user("other"); em.persist(other); otherUserId = other.getId();
             HealthGoal goal = HealthGoal.builder().code("MAINTAIN").name("Maintain").build(); em.persist(goal);
@@ -137,6 +136,30 @@ class AiMealFlowIntegrationTest {
         assertEquals(3, context.getBean(FoodAnalysisRepository.class).count());
         assertEquals(0, logs.count());
         assertEquals(4, context.getBean(AiGenerationLogRepository.class).count());
+    }
+
+    @Test void dishFactsPerServingBackfillIncompleteRecipeNutritionAndKeepRecipeSteps() {
+        tx.executeWithoutResult(status -> {
+            em.createQuery("delete from FoodNutrient fact where fact.food.id = :foodId")
+                    .setParameter("foodId", ingredientFoodId).executeUpdate();
+            Unit serving = Unit.builder().code("SERVING").name("Serving").symbol("serving").build();
+            em.persist(serving);
+            Food dish = em.find(Recipe.class, recipeId).getFood();
+            dish.setSafetyReviewed(true);
+            for (Nutrient nutrient : em.createQuery("select nutrient from Nutrient nutrient", Nutrient.class).getResultList()) {
+                em.persist(FoodNutrient.builder().food(dish).nutrient(nutrient)
+                        .amount(new BigDecimal(nutrient.getCode().equals("ENERGY") ? "300" : "30"))
+                        .basisQuantity(BigDecimal.ONE).basisUnit(serving).build());
+            }
+            em.flush();
+        });
+
+        var analysis = context.getBean(IFoodAnalysis.class).analyze(userId, request(EatingContext.HOME_CUSTOM));
+
+        assertEquals(new BigDecimal("300.0000"), analysis.nutrition().get("ENERGY").amount());
+        assertEquals(DataConfidence.KNOWN, analysis.recipe().getNutrition().getConfidence());
+        assertEquals(1, analysis.recipe().getSteps().size());
+        assertEquals(100, analysis.assessment().score());
     }
 
     @Test void eatIsIdempotentAndDashboardUsesImmutableSnapshotsOnly() {
@@ -231,18 +254,20 @@ class AiMealFlowIntegrationTest {
     }
 
     @Test void lowerNutrientReferencesAndUnconfiguredGoalsUseDeterministicAssessments() {
-        var properties = context.getBean(AiNutritionProperties.class);
-        var rule = properties.getNutrientRules().getFirst();
-        rule.setComparison(AiNutritionProperties.Comparison.BELOW);
-        rule.setReferencePerMeal(new BigDecimal("150"));
+        var rules = context.getBean(NutrientRuleRepository.class);
+        tx.executeWithoutResult(status -> {
+            var rule = rules.findAll().getFirst();
+            rule.setComparison(NutrientComparison.BELOW);
+            rule.setReferencePerMeal(new BigDecimal("150"));
+        });
         var analyses = context.getBean(IFoodAnalysis.class);
         var below = analyses.analyze(userId, request(EatingContext.HOME_CUSTOM));
         assertEquals(85, below.assessment().score());
         assertTrue(below.assessment().observations().stream().anyMatch(o -> o.code().equals("TEST_ENERGY") && o.scoreDelta() == -15));
 
-        rule.setReferencePerMeal(new BigDecimal("100"));
+        tx.executeWithoutResult(status -> rules.findAll().getFirst().setReferencePerMeal(new BigDecimal("100")));
         assertEquals(100, analyses.analyze(userId, request(EatingContext.HOME_CUSTOM)).assessment().score());
-        properties.setNutrientRules(List.of());
+        rules.deleteAll();
         var unavailable = analyses.analyze(userId, request(EatingContext.HOME_CUSTOM));
         assertNull(unavailable.assessment().score());
         assertEquals(SuitabilityLevel.UNKNOWN, unavailable.assessment().level());

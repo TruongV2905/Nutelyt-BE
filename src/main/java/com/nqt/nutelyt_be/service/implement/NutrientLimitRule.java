@@ -1,22 +1,25 @@
 package com.nqt.nutelyt_be.service.implement;
-import com.nqt.nutelyt_be.config.AiNutritionProperties;
+import com.nqt.nutelyt_be.constant.NutrientComparison;
+import com.nqt.nutelyt_be.repository.NutrientRuleRepository;
 import com.nqt.nutelyt_be.entity.RecipeIngredient;
 import com.nqt.nutelyt_be.model.response.*;
 import com.nqt.nutelyt_be.service.interfaces.IHealthRule;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
 import java.util.*;
 
 @Component @RequiredArgsConstructor
 public class NutrientLimitRule implements IHealthRule {
-    private final AiNutritionProperties properties;
+    private final NutrientRuleRepository repository;
     @Override
+    @Transactional(readOnly = true)
     public Result evaluate(UserNutritionContext user, List<RecipeIngredient> ingredients, Map<String, NutrientValue> nutrients) {
         List<AssessmentResponse.Observation> result = new ArrayList<>();
         Set<String> coveredConditions = new HashSet<>();
         boolean coveredGoal = user.goalCode() == null;
         boolean complete = true;
-        for (var rule : properties.getNutrientRules()) {
+        for (var rule : repository.findAllByOrderByCodeAsc()) {
             boolean applies = (rule.getConditionCodes().isEmpty() && rule.getGoalCodes().isEmpty())
                     || !Collections.disjoint(rule.getConditionCodes(), user.medicalConditionCodes())
                     || (user.goalCode() != null && rule.getGoalCodes().contains(user.goalCode()));
@@ -29,7 +32,7 @@ public class NutrientLimitRule implements IHealthRule {
                 result.add(new AssessmentResponse.Observation(rule.getCode() + "_UNKNOWN", "UNKNOWN",
                         "Chưa đủ dữ liệu " + rule.getNutrientCode() + " để đối chiếu.", null,
                         rule.getReferencePerMeal(), rule.getUnit(), 0));
-            } else if (rule.getComparison() == AiNutritionProperties.Comparison.ABOVE
+            } else if (rule.getComparison() == NutrientComparison.ABOVE
                     ? value.amount().compareTo(rule.getReferencePerMeal()) > 0
                     : value.amount().compareTo(rule.getReferencePerMeal()) < 0) {
                 result.add(new AssessmentResponse.Observation(rule.getCode(), "CAUTION",

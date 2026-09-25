@@ -56,10 +56,15 @@ public class MealDataService {
         detail.setIngredients(items.stream().map(recipeMapper::toIngredient).toList());
         detail.setSteps((recipe.getId() == null ? recipe.getSteps()
                 : steps.findAllByRecipeIdOrderByStepNumberAsc(recipe.getId())).stream().map(recipeMapper::toStep).toList());
-        detail.setNutrition(nutrition.calculateRecipe(items, recipe.getServings()));
+        var recipeNutrition = nutrition.calculateRecipe(items, recipe.getServings());
+        detail.setNutrition(useDishServingNutritionWhenRecipeUnknown(recipe, recipeNutrition));
         var values = scale(detail.getNutrition(), servings, context);
         var profile = context(userId);
-        var assessment = rules.evaluate(profile, items, values);
+        boolean usingReviewedDishFacts = recipeNutrition.getConfidence() != DataConfidence.KNOWN
+                && detail.getNutrition().getConfidence() == DataConfidence.KNOWN
+                && Boolean.TRUE.equals(recipe.getFood().getSafetyReviewed());
+        var assessmentItems = usingReviewedDishFacts ? List.of(dishServing(recipe, requireServingUnit())) : items;
+        var assessment = rules.evaluate(profile, assessmentItems, values);
         boolean caution = assessment.observations().stream().anyMatch(o -> o.scoreDelta() < 0);
         PortionResponse portion = new PortionResponse(
                 assessment.score() == null ? null : caution ? new BigDecimal("0.5") : BigDecimal.ONE,
@@ -69,6 +74,35 @@ public class MealDataService {
         List<String> actions = recipe.getSourceType() == null
                 ? strategy.actions().stream().filter(action -> !action.equals("ADJUST_RECIPE")).toList() : strategy.actions();
         return new Prepared(recipe, items, detail, profile, values, assessment, portion, actions);
+    }
+
+    /**
+     * A DISH fact is safe to use as a recipe fallback only when it is explicitly
+     * stored per SERVING. Facts per gram/ml cannot be converted without the
+     * recipe's finished weight or volume.
+     */
+    private RecipeNutritionResponse useDishServingNutritionWhenRecipeUnknown(
+            Recipe recipe, RecipeNutritionResponse calculated) {
+        if (calculated != null && calculated.getConfidence() == DataConfidence.KNOWN) return calculated;
+        if (recipe.getFood() == null || recipe.getFood().getId() == null) return calculated;
+        Unit serving = findServingUnit();
+        if (serving == null) return calculated;
+        var dishPortion = dishServing(recipe, serving);
+        var direct = nutrition.calculateRecipe(List.of(dishPortion), 1);
+        return direct.getConfidence() == DataConfidence.KNOWN ? direct : calculated;
+    }
+
+    private RecipeIngredient dishServing(Recipe recipe, Unit serving) {
+        return RecipeIngredient.builder().food(recipe.getFood()).quantity(BigDecimal.ONE)
+                .unit(serving).rawText("1 " + serving.getSymbol() + " " + recipe.getFood().getName()).build();
+    }
+
+    private Unit findServingUnit() {
+        return units.findByCode("SERVING").filter(unit -> Boolean.TRUE.equals(unit.getIsActive())).orElse(null);
+    }
+
+    private Unit requireServingUnit() {
+        return Objects.requireNonNull(findServingUnit(), "active SERVING unit is required for dish nutrition");
     }
 
     @Transactional(readOnly = true)
