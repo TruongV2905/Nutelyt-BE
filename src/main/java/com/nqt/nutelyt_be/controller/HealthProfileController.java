@@ -53,7 +53,7 @@ public class HealthProfileController {
 
     @Operation(
             summary = "Get my health profile",
-            description = "Returns metrics, diet, health goal, medical conditions and allergies for the authenticated user"
+            description = "Returns the authenticated user's name, age, gender, metrics, diet, health goal, medical conditions and allergies"
     )
     @GetMapping("/me")
     public ResponseEntity<APIResponse<HealthProfileResponse>> getCurrent(Principal principal) {

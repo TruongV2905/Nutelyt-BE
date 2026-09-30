@@ -17,6 +17,7 @@ public class CorsProperties {
     private List<String> allowedOrigins = new ArrayList<>();
 
     private List<String> allowedMethods = new ArrayList<>();
+    private List<String> allowedOriginPatterns = new ArrayList<>();
 
     private List<String> allowedHeaders = new ArrayList<>();
 

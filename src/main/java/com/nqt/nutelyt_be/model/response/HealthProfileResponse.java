@@ -2,6 +2,7 @@ package com.nqt.nutelyt_be.model.response;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.nqt.nutelyt_be.constant.ActivityLevel;
+import com.nqt.nutelyt_be.constant.Gender;
 import lombok.AccessLevel;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -21,6 +22,9 @@ import java.util.UUID;
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public class HealthProfileResponse {
     UUID id;
+    String fullName;
+    Integer age;
+    Gender gender;
     Double heightCm;
     Double weightKg;
     Double bmr;

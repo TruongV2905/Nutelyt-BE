@@ -182,6 +182,7 @@ app:
       - "/v3/api-docs/**"
       - "/public/**"
 
+
     jwt-secret: ${JWT_SECRET}
 
     issuer: ${JWT_ISSUER:nutelyt-auth}
@@ -199,6 +200,10 @@ app:
       - http://localhost:8081
       - https://washcloth-rentable-negotiate.ngrok-free.dev
       - http://washcloth-rentable-negotiate.ngrok-free.dev
+      - https://nutelyt.io.vn
+    allowed-origin-patterns:
+    - https://*.vercel.app
+    - https://*.nutelyt.io.vn
 
     allowed-methods:
       - GET

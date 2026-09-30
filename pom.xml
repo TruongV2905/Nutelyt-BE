@@ -212,7 +212,7 @@
     <!-- Build -->
     <!-- ========================= -->
     <build>
-
+        <finalName>be</finalName>
         <plugins>
 
             <!-- ========================= -->
@@ -241,6 +241,7 @@
             <!-- Lombok + MapStruct -->
             <!-- ========================= -->
             <plugin>
+
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-compiler-plugin</artifactId>
 

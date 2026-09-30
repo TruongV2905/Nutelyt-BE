@@ -23,6 +23,9 @@ public class CorsConfig {
         configuration.setAllowedOrigins(
                 corsProperties.getAllowedOrigins()
         );
+        configuration.setAllowedOriginPatterns(
+                corsProperties.getAllowedOriginPatterns()
+        );
 
         configuration.setAllowedMethods(
                 corsProperties.getAllowedMethods()
