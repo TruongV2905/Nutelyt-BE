@@ -19,7 +19,7 @@ public class RecipeAdjustmentService implements IRecipeAdjustment {
     private final AdjustmentPersistenceService persistence;
 
     @Override
-    public RecipeAdjustmentResponse adjust(UUID userId, UUID analysisId, RecipeAdjustmentRequest request) {
+    public RecipeAdjustmentResponse adjust(UUID userId, UUID analysisId) {
         var before = analyses.get(userId, analysisId);
         if (before.eatingContext() == EatingContext.EATING_OUT || before.recipe().getId() == null)
             throw new GlobalException(ErrorCode.CONFLICT, "recipe adjustment is only available when cooking at home");
@@ -31,7 +31,10 @@ public class RecipeAdjustmentService implements IRecipeAdjustment {
                     new AiResult(AiStatus.UNAVAILABLE, null, List.of(), null, "GEMINI", null,
                             AiOrchestrator.PROMPT_VERSION, java.time.Instant.now()));
         var context = original.aiContext();
-        context.put("instruction", request.instruction());
+        context.put("adjustmentBasis", Map.of(
+                "source", "HEALTH_PROFILE_AND_NUTRIENT_RULES",
+                "objective", "REDUCE_PROFILE_CONFLICTS_AND_NUTRIENT_RULE_VIOLATIONS"
+        ));
         // These scoped ingredient IDs are necessary to validate structured edits, never account identifiers.
         context.put("adjustableIngredients", adjustable.stream().map(i -> {
             Map<String, Object> item = new LinkedHashMap<>();
@@ -54,6 +57,11 @@ public class RecipeAdjustmentService implements IRecipeAdjustment {
             return new RecipeAdjustmentResponse(null, before, null, unavailable);
         }
         var prepared = data.prepareRecipe(userId, candidate, before.eatingContext(), before.servingAmount());
+        if (isLessSuitable(original.assessment(), prepared.assessment())) {
+            var unavailable = new AiResult(AiStatus.UNAVAILABLE, null, List.of(), null, generated.result().provider(),
+                    generated.result().model(), generated.result().promptVersion(), generated.result().generatedAt());
+            return new RecipeAdjustmentResponse(null, before, null, unavailable);
+        }
         return persistence.save(userId, before, prepared, generated.result());
     }
 
@@ -104,5 +112,18 @@ public class RecipeAdjustmentService implements IRecipeAdjustment {
                 && Boolean.TRUE.equals(ingredient.getFood().getIsActive())
                 && ingredient.getQuantity() != null && ingredient.getQuantity().signum() > 0
                 && ingredient.getUnit() != null && Boolean.TRUE.equals(ingredient.getUnit().getIsActive());
+    }
+
+    private boolean isLessSuitable(AssessmentResponse before, AssessmentResponse after) {
+        if (after == null || after.hardConflict()) return true;
+        if (before.safetyComplete() && !after.safetyComplete()) return true;
+        if (before.score() != null && after.score() != null && after.score() < before.score()) return true;
+        return totalPenalty(after) > totalPenalty(before);
+    }
+
+    private int totalPenalty(AssessmentResponse assessment) {
+        return assessment.observations().stream()
+                .mapToInt(observation -> Math.max(0, -observation.scoreDelta()))
+                .sum();
     }
 }

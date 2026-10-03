@@ -8,6 +8,7 @@ import com.nqt.nutelyt_be.mapper.*;
 import com.nqt.nutelyt_be.model.request.*;
 import com.nqt.nutelyt_be.model.response.*;
 import com.nqt.nutelyt_be.repository.*;
+import com.nqt.nutelyt_be.service.interfaces.ILogMeal;
 import com.nqt.nutelyt_be.service.interfaces.INutrition;
 import com.nqt.nutelyt_be.specification.RecipeSpecification;
 import lombok.RequiredArgsConstructor;
@@ -65,15 +66,88 @@ public class MealDataService {
                 && Boolean.TRUE.equals(recipe.getFood().getSafetyReviewed());
         var assessmentItems = usingReviewedDishFacts ? List.of(dishServing(recipe, requireServingUnit())) : items;
         var assessment = rules.evaluate(profile, assessmentItems, values);
-        boolean caution = assessment.observations().stream().anyMatch(o -> o.scoreDelta() < 0);
-        PortionResponse portion = new PortionResponse(
-                assessment.score() == null ? null : caution ? new BigDecimal("0.5") : BigDecimal.ONE,
-                assessment.score() == null ? null : BigDecimal.ONE, "SERVING",
-                assessment.score() == null ? DataConfidence.UNKNOWN : DataConfidence.ESTIMATED,
-                assessment.observations().stream().filter(o -> o.scoreDelta() < 0).map(AssessmentResponse.Observation::code).distinct().toList());
+        PortionResponse portion = recommendedPortion(assessment);
         List<String> actions = recipe.getSourceType() == null
                 ? strategy.actions().stream().filter(action -> !action.equals("ADJUST_RECIPE")).toList() : strategy.actions();
         return new Prepared(recipe, items, detail, profile, values, assessment, portion, actions);
+    }
+
+    @Transactional(readOnly = true)
+    public Prepared prepareEatingOut(UUID userId, ILogMeal.Result detected, BigDecimal servings) {
+        UserNutritionContext profile = context(userId);
+        List<RecipeIngredient> items = detected.ingredients().stream().map(ingredient -> {
+            String normalized = normalizer.normalize(ingredient.name());
+            List<Food> matches = normalized == null || normalized.isBlank() ? List.of() : foods.resolveIngredient(normalized);
+            Food matched = matches.size() == 1 ? matches.getFirst() : null;
+            Unit unit = ingredient.unit() == null ? null : Unit.builder()
+                    .code(ingredient.unit().toUpperCase(Locale.ROOT)).name(ingredient.unit())
+                    .symbol(ingredient.unit()).build();
+            return RecipeIngredient.builder().food(matched).quantity(ingredient.amount()).unit(unit)
+                    .rawText(externalIngredientText(ingredient)).build();
+        }).toList();
+
+        RecipeNutritionResponse baseNutrition = externalNutrition(detected.nutrients());
+        Map<String, NutrientValue> values = scale(baseNutrition, servings, EatingContext.EATING_OUT);
+        AssessmentResponse assessment = rules.evaluateExternal(profile, items, values);
+        RecipeDetailResponse detail = RecipeDetailResponse.builder()
+                .food(FoodSummaryResponse.builder().name(detected.dishName()).type(FoodType.DISH).build())
+                .name(detected.dishName()).description("Ước tính từ ảnh bởi LogMeal")
+                .servings(1).sourceType(RecipeSourceType.AI)
+                .ingredients(externalIngredientResponses(detected.ingredients(), items))
+                .steps(List.of()).nutrition(baseNutrition).build();
+        Food transientDish = Food.builder().name(detected.dishName()).normalizedName(normalizer.normalize(detected.dishName()))
+                .type(FoodType.DISH).isActive(true).safetyReviewed(false).build();
+        Recipe transientRecipe = Recipe.builder().food(transientDish).name(detected.dishName()).servings(1)
+                .sourceType(RecipeSourceType.AI).ingredients(new ArrayList<>(items)).build();
+        return new Prepared(transientRecipe, items, detail, profile, values, assessment,
+                recommendedPortion(assessment), strategies.get(EatingContext.EATING_OUT).actions());
+    }
+
+    private List<RecipeIngredientResponse> externalIngredientResponses(List<ILogMeal.Ingredient> detected,
+            List<RecipeIngredient> items) {
+        List<RecipeIngredientResponse> result = new ArrayList<>();
+        for (int index = 0; index < detected.size(); index++) {
+            ILogMeal.Ingredient ingredient = detected.get(index);
+            Food matched = items.get(index).getFood();
+            FoodSummaryResponse food = FoodSummaryResponse.builder().id(matched == null ? null : matched.getId())
+                    .name(ingredient.name()).type(matched == null ? FoodType.INGREDIENT : matched.getType()).build();
+            UnitResponse unit = ingredient.unit() == null ? null : UnitResponse.builder()
+                    .code(ingredient.unit().toUpperCase(Locale.ROOT)).name(ingredient.unit())
+                    .symbol(ingredient.unit()).build();
+            result.add(RecipeIngredientResponse.builder().food(food).rawText(externalIngredientText(ingredient))
+                    .quantity(ingredient.amount()).unit(unit).displayOrder(index + 1).build());
+        }
+        return List.copyOf(result);
+    }
+
+    private RecipeNutritionResponse externalNutrition(Map<String, NutrientValue> nutrients) {
+        List<RecipeNutrientResponse> values = nutrients.entrySet().stream().sorted(Map.Entry.comparingByKey()).map(entry -> {
+            RecipeNutrientResponse value = new RecipeNutrientResponse();
+            value.setCode(entry.getKey());
+            value.setName(entry.getKey());
+            value.setUnit(entry.getValue().unit());
+            value.setTotalAmount(entry.getValue().amount());
+            value.setPerServingAmount(entry.getValue().amount());
+            value.setConfidence(DataConfidence.ESTIMATED);
+            return value;
+        }).toList();
+        return RecipeNutritionResponse.builder().confidence(DataConfidence.ESTIMATED).servings(1).nutrients(values).build();
+    }
+
+    private String externalIngredientText(ILogMeal.Ingredient ingredient) {
+        String quantity = ingredient.amount() == null ? "" : ingredient.amount().stripTrailingZeros().toPlainString() + " ";
+        String unit = ingredient.unit() == null ? "" : ingredient.unit() + " ";
+        return quantity + unit + ingredient.name();
+    }
+
+    private PortionResponse recommendedPortion(AssessmentResponse assessment) {
+        boolean caution = assessment.observations().stream().anyMatch(o -> o.scoreDelta() < 0);
+        return new PortionResponse(
+                assessment.score() == null ? null : caution ? new BigDecimal("0.5") : BigDecimal.ONE,
+                assessment.score() == null ? null : BigDecimal.ONE, "SERVING",
+                assessment.score() == null ? DataConfidence.UNKNOWN : DataConfidence.ESTIMATED,
+                assessment.observations().stream().filter(o -> o.scoreDelta() < 0)
+                        .map(AssessmentResponse.Observation::code).distinct().toList());
     }
 
     /**

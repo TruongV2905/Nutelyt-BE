@@ -44,8 +44,8 @@ public class FoodAnalysis {
     @JoinColumn(name = "user_id", nullable = false)
     User user;
 
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "food_id", nullable = false)
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "food_id")
     Food food;
 
     @ManyToOne(fetch = FetchType.LAZY)

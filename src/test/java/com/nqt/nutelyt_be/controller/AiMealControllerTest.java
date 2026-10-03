@@ -4,6 +4,7 @@ import jakarta.servlet.Filter;
 import org.junit.jupiter.api.*;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.*;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.mock.web.MockServletContext;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
@@ -39,6 +40,9 @@ class AiMealControllerTest {
     @Test void routesRequireAuthenticationAndTheCorrectRole() throws Exception {
         String id = UUID.randomUUID().toString();
         for (String route : List.of("/api/ai/conversations", "/api/meal-analysis", "/api/meal-logs", "/api/meal-recommendations",
+                "/api/meal-analysis/eating-out/image", "/api/meal-analysis/eating-out/recognitions",
+                "/api/meal-analysis/eating-out/recognitions/" + id + "/confirm",
+                "/api/meal-analysis/eating-out/recognitions/" + id + "/analysis",
                 "/api/ai/conversations/" + id + "/messages", "/api/meal-analysis/" + id + "/adjust-recipe",
                 "/api/meal-analysis/" + id + "/eating-out-guidance", "/api/meal-analysis/" + id + "/decision")) {
             mvc.perform(post(route).contentType("application/json").content("{}")).andExpect(status().isUnauthorized());
@@ -53,8 +57,7 @@ class AiMealControllerTest {
 
     @Test void invalidInputsAreRejectedBeforeCallingServices() throws Exception {
         for (String route : List.of("/api/meal-analysis", "/api/meal-logs", "/api/meal-recommendations",
-                "/api/ai/conversations/" + UUID.randomUUID() + "/messages",
-                "/api/meal-analysis/" + UUID.randomUUID() + "/adjust-recipe")) {
+                "/api/ai/conversations/" + UUID.randomUUID() + "/messages")) {
             mvc.perform(post(route).header("Authorization", "Bearer client").contentType("application/json").content("{}"))
                     .andExpect(status().isBadRequest()).andExpect(jsonPath("$.success").value(false));
         }
@@ -62,6 +65,13 @@ class AiMealControllerTest {
         mvc.perform(get("/api/analysis-history?size=101").header("Authorization", "Bearer client")).andExpect(status().isBadRequest());
         mvc.perform(post("/api/meal-analysis").header("Authorization", "Bearer client").contentType("application/json")
                 .content("{\"eatingContext\":\"HOME_CUSTOM\",\"servingAmount\":1}")).andExpect(status().isBadRequest());
+        mvc.perform(multipart("/api/meal-analysis/eating-out/image").header("Authorization", "Bearer client"))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.success").value(false));
+        mvc.perform(multipart("/api/meal-analysis/eating-out/recognitions").header("Authorization", "Bearer client"))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.success").value(false));
+        mvc.perform(post("/api/meal-analysis/eating-out/recognitions/" + UUID.randomUUID() + "/analysis")
+                        .header("Authorization", "Bearer client").contentType("application/json").content("{}"))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.success").value(false));
         verifyNoInteractions(context.getBean(IFoodAnalysis.class), context.getBean(IMealLog.class),
                 context.getBean(IMealRecommendation.class), context.getBean(IRecipeAdjustment.class), context.getBean(IAiConversation.class));
     }
@@ -75,7 +85,7 @@ class AiMealControllerTest {
                         + "\",\"servingAmount\":1,\"mealType\":\"DINNER\",\"consumedAt\":\"2026-01-01T00:00:00Z\"}",
                 "/api/meal-recommendations", "{\"eatingContext\":\"HOME_RECOMMENDATION\",\"recommendationInputMode\":\"AI_AUTO\",\"limit\":3}",
                 "/api/ai/conversations/" + id + "/messages", "{\"content\":\"Dinner ideas\"}",
-                "/api/meal-analysis/" + id + "/adjust-recipe", "{\"instruction\":\"Reduce salt\"}",
+                "/api/meal-analysis/" + id + "/adjust-recipe", "{}",
                 "/api/meal-analysis/" + id + "/eating-out-guidance", "{}",
                 "/api/meal-analysis/" + id + "/decision", "{\"decision\":\"NOT_EAT\"}");
         for (var request : requests.entrySet()) {
@@ -83,6 +93,21 @@ class AiMealControllerTest {
                             .contentType("application/json").content(request.getValue()))
                     .andExpect(status().isForbidden()).andExpect(jsonPath("$.success").value(false));
         }
+        mvc.perform(multipart("/api/meal-analysis/eating-out/image")
+                        .file(new MockMultipartFile("image", "meal.jpg", "image/jpeg", new byte[]{1}))
+                        .header("Authorization", "Bearer other"))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.success").value(false));
+        mvc.perform(multipart("/api/meal-analysis/eating-out/recognitions")
+                        .file(new MockMultipartFile("image", "meal.jpg", "image/jpeg", new byte[]{1}))
+                        .header("Authorization", "Bearer other"))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.success").value(false));
+        mvc.perform(post("/api/meal-analysis/eating-out/recognitions/" + id + "/confirm")
+                        .header("Authorization", "Bearer other"))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.success").value(false));
+        mvc.perform(post("/api/meal-analysis/eating-out/recognitions/" + id + "/analysis")
+                        .header("Authorization", "Bearer other").contentType("application/json")
+                        .content("{\"ingredients\":[{\"key\":\"1:1\",\"amount\":100}]}"))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.success").value(false));
         verifyNoInteractions(context.getBean(IFoodAnalysis.class), context.getBean(IMealLog.class),
                 context.getBean(IMealRecommendation.class), context.getBean(IRecipeAdjustment.class), context.getBean(IAiConversation.class));
     }
@@ -148,5 +173,53 @@ class AiMealControllerTest {
         mvc.perform(post("/api/ai/conversations").header("Authorization", "Bearer admin").contentType("application/json")
                 .content("{\"title\":\"Bữa tối\"}"))
                 .andExpect(status().isCreated()).andExpect(jsonPath("$.success").value(true));
+    }
+
+    @Test void eatingOutImageUsesMultipartDtoAndAuthenticatedUser() throws Exception {
+        var image = new MockMultipartFile("image", "meal.jpg", "image/jpeg", new byte[]{1, 2});
+
+        mvc.perform(multipart("/api/meal-analysis/eating-out/image").file(image)
+                        .param("servingAmount", "1.5").header("Authorization", "Bearer client"))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.success").value(true));
+
+        UUID userId = UUID.fromString(context.getBean(JwtDecoder.class).decode("client").getSubject());
+        verify(context.getBean(IFoodAnalysis.class)).analyzeEatingOutImage(eq(userId), argThat(request ->
+                request.getImage() != null && request.getServingAmount().compareTo(new java.math.BigDecimal("1.5")) == 0));
+    }
+
+    @Test void eatingOutConfirmationFlowRoutesThroughAuthenticatedUser() throws Exception {
+        UUID draftId = UUID.randomUUID();
+        var image = new MockMultipartFile("image", "meal.jpg", "image/jpeg", new byte[]{1, 2});
+
+        mvc.perform(multipart("/api/meal-analysis/eating-out/recognitions").file(image)
+                        .header("Authorization", "Bearer client"))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.success").value(true));
+        mvc.perform(post("/api/meal-analysis/eating-out/recognitions/" + draftId + "/confirm")
+                        .header("Authorization", "Bearer client"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.success").value(true));
+        mvc.perform(post("/api/meal-analysis/eating-out/recognitions/" + draftId + "/analysis")
+                        .header("Authorization", "Bearer client").contentType("application/json")
+                        .content("{\"ingredients\":[{\"key\":\"1:1\",\"amount\":150}]}"))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.success").value(true));
+
+        UUID userId = UUID.fromString(context.getBean(JwtDecoder.class).decode("client").getSubject());
+        IFoodAnalysis service = context.getBean(IFoodAnalysis.class);
+        verify(service).recognizeEatingOutImage(eq(userId), argThat(request -> request.getImage() != null));
+        verify(service).confirmEatingOutDish(userId, draftId);
+        verify(service).analyzeEatingOutDraft(eq(userId), eq(draftId), argThat(request ->
+                request.ingredients().size() == 1
+                        && request.ingredients().getFirst().amount().compareTo(new java.math.BigDecimal("150")) == 0));
+    }
+
+    @Test void recipeAdjustmentUsesTheAuthenticatedUserWithoutARequestBody() throws Exception {
+        UUID analysisId = UUID.randomUUID();
+
+        mvc.perform(post("/api/meal-analysis/" + analysisId + "/adjust-recipe")
+                        .header("Authorization", "Bearer client"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true));
+
+        UUID userId = UUID.fromString(context.getBean(JwtDecoder.class).decode("client").getSubject());
+        verify(context.getBean(IRecipeAdjustment.class)).adjust(userId, analysisId);
     }
 }

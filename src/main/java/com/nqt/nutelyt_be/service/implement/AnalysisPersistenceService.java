@@ -36,6 +36,20 @@ public class AnalysisPersistenceService {
         return mapper.toResponse(analyses.saveAndFlush(entity), snapshot);
     }
 
+    @Transactional
+    public FoodAnalysisResponse saveExternal(UUID userId, UUID conversationId, java.math.BigDecimal servingAmount,
+            MealDataService.Prepared prepared, AiResult ai, long externalImageId) {
+        AiConversation conversation = conversationId == null ? null : requireConversation(userId, conversationId);
+        FoodAnalysisResponse snapshot = new FoodAnalysisResponse(null, conversationId, EatingContext.EATING_OUT,
+                servingAmount, prepared.detail(), prepared.nutrients(), prepared.assessment(), prepared.portion(), ai,
+                prepared.actions(), null, new AnalysisSourceResponse("LOGMEAL", Long.toString(externalImageId)));
+        FoodAnalysis entity = FoodAnalysis.builder().user(users.getReferenceById(userId)).conversation(conversation)
+                .eatingContext(EatingContext.EATING_OUT).usageType(FoodUsageType.DIRECT)
+                .usageQuantity(servingAmount).suitabilityScore(prepared.assessment().score())
+                .resultSnapshot(codec.write(snapshot)).build();
+        return mapper.toResponse(analyses.saveAndFlush(entity), snapshot);
+    }
+
     @Transactional(readOnly = true)
     public FoodAnalysisResponse get(UUID userId, UUID id) {
         FoodAnalysis entity = analyses.findByIdAndUserId(id, userId).orElseThrow(() -> new GlobalException(ErrorCode.NOT_FOUND));

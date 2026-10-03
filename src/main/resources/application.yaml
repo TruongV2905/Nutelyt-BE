@@ -145,6 +145,14 @@ app:
     candidate-limit: ${AI_CANDIDATE_LIMIT:100}
     timezone: Asia/Ho_Chi_Minh
 
+  logmeal:
+    enabled: ${LOGMEAL_ENABLED:false}
+    api-token: ${LOGMEAL_API_TOKEN:}
+    base-url: ${LOGMEAL_BASE_URL:https://api.logmeal.com/v2}
+    language: ${LOGMEAL_LANGUAGE:eng}
+    timeout-seconds: ${LOGMEAL_TIMEOUT_SECONDS:20}
+    draft-ttl-minutes: ${LOGMEAL_DRAFT_TTL_MINUTES:15}
+
   dataset:
     import-enabled: ${DATASET_IMPORT_ENABLED:false}
     base-path: ${DATASET_BASE_PATH:data/seed}
@@ -200,7 +208,7 @@ app:
       - http://localhost:8081
       - https://washcloth-rentable-negotiate.ngrok-free.dev
       - http://washcloth-rentable-negotiate.ngrok-free.dev
-      - https://nutelyt.io.vn
+      - https://admin.nutelyt.io.vn
     allowed-origin-patterns:
     - https://*.vercel.app
     - https://*.nutelyt.io.vn

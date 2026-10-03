@@ -1,6 +1,7 @@
 package com.nqt.nutelyt_be.service.implement;
 
 import com.nqt.nutelyt_be.config.AiNutritionProperties;
+import com.nqt.nutelyt_be.config.LogMealProperties;
 import com.nqt.nutelyt_be.constant.*;
 import com.nqt.nutelyt_be.constant.Role;
 import com.nqt.nutelyt_be.dataimport.service.FoodNameNormalizer;
@@ -18,6 +19,7 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.*;
 import org.springframework.data.jpa.repository.config.EnableJpaRepositories;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.orm.jpa.*;
 import org.springframework.orm.jpa.vendor.HibernateJpaVendorAdapter;
 import org.springframework.transaction.annotation.EnableTransactionManagement;
@@ -28,6 +30,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.*;
@@ -63,6 +66,7 @@ class AiMealFlowIntegrationTest {
         @Bean AiNutritionProperties aiNutritionProperties() {
             return new AiNutritionProperties();
         }
+        @Bean LogMealProperties logMealProperties() { return new LogMealProperties(); }
         @Bean IAiProvider provider() {
             IAiProvider provider = mock(IAiProvider.class);
             when(provider.model()).thenReturn("test-gemini");
@@ -70,6 +74,20 @@ class AiMealFlowIntegrationTest {
                     List.of("Tham khảo dữ liệu dinh dưỡng trước khi chọn."), "Bạn muốn xem thêm điều gì?", List.of(), 30));
             return provider;
         }
+        @Bean ILogMeal logMeal() { return mock(ILogMeal.class); }
+        @Bean IEatingOutDraftStore eatingOutDraftStore() { return new InMemoryEatingOutDraftStore(); }
+    }
+
+    static class InMemoryEatingOutDraftStore implements IEatingOutDraftStore {
+        private final Map<String, Draft> values = new ConcurrentHashMap<>();
+        @Override public void save(UUID userId, UUID draftId, Draft draft) { values.put(key(userId, draftId), draft); }
+        @Override public Draft get(UUID userId, UUID draftId) {
+            Draft value = values.get(key(userId, draftId));
+            if (value == null) throw new GlobalException(ErrorCode.NOT_FOUND);
+            return value;
+        }
+        @Override public void delete(UUID userId, UUID draftId) { values.remove(key(userId, draftId)); }
+        private String key(UUID userId, UUID draftId) { return userId + ":" + draftId; }
     }
 
     @BeforeEach void setup() {
@@ -136,6 +154,85 @@ class AiMealFlowIntegrationTest {
         assertEquals(3, context.getBean(FoodAnalysisRepository.class).count());
         assertEquals(0, logs.count());
         assertEquals(4, context.getBean(AiGenerationLogRepository.class).count());
+    }
+
+    @Test void eatingOutImageUsesLogMealFactsAndPersistsAnOwnedSnapshot() {
+        Map<String, NutrientValue> nutrients = new LinkedHashMap<>();
+        nutrients.put("ENERGY", new NutrientValue("kcal", new BigDecimal("200"), DataConfidence.ESTIMATED));
+        nutrients.put("PROTEIN", new NutrientValue("g", new BigDecimal("20"), DataConfidence.ESTIMATED));
+        nutrients.put("CARBOHYDRATE", new NutrientValue("g", new BigDecimal("15"), DataConfidence.ESTIMATED));
+        nutrients.put("FAT", new NutrientValue("g", new BigDecimal("8"), DataConfidence.ESTIMATED));
+        nutrients.put("SUGAR", new NutrientValue("g", new BigDecimal("2"), DataConfidence.ESTIMATED));
+        nutrients.put("SODIUM", new NutrientValue("mg", new BigDecimal("300"), DataConfidence.ESTIMATED));
+        nutrients.put("FIBER", new NutrientValue("g", new BigDecimal("4"), DataConfidence.ESTIMATED));
+        when(context.getBean(ILogMeal.class).analyze(any())).thenReturn(new ILogMeal.Result(987, "Steamed beans",
+                List.of(new ILogMeal.Ingredient("beans", new BigDecimal("100"), "g")), nutrients));
+        var request = new EatingOutImageAnalysisRequest();
+        request.setImage(new MockMultipartFile("image", "meal.jpg", "image/jpeg", new byte[]{1}));
+        request.setServingAmount(BigDecimal.ONE);
+
+        FoodAnalysisResponse response = context.getBean(IFoodAnalysis.class).analyzeEatingOutImage(userId, request);
+
+        assertNotNull(response.id());
+        assertEquals(EatingContext.EATING_OUT, response.eatingContext());
+        assertEquals("LOGMEAL", response.source().provider());
+        assertEquals("987", response.source().externalId());
+        assertEquals(100, response.assessment().score());
+        assertEquals(DataConfidence.ESTIMATED, response.nutrition().get("ENERGY").confidence());
+        assertTrue(response.actions().contains("EATING_OUT_GUIDANCE"));
+        tx.executeWithoutResult(status -> assertNull(em.find(FoodAnalysis.class, response.id()).getFood()));
+        assertEquals(response.id(), context.getBean(IFoodAnalysis.class).get(userId, response.id()).id());
+        assertThrows(GlobalException.class, () -> context.getBean(IFoodAnalysis.class).get(otherUserId, response.id()));
+    }
+
+    @Test void eatingOutConfirmationFlowUsesUserEditedAmountsBeforeCreatingAnalysis() {
+        ILogMeal provider = context.getBean(ILogMeal.class);
+        var candidates = List.of(new ILogMeal.Candidate(41, "Steamed beans", new BigDecimal("0.91")));
+        when(provider.recognize(any())).thenReturn(new ILogMeal.Recognition(991, "Steamed beans",
+                List.of(new ILogMeal.FoodItem("1", candidates))));
+        var detectedIngredient = new ILogMeal.Ingredient("1:1", "1", 71L, null,
+                "beans", new BigDecimal("100"), "g");
+        when(provider.confirmRecognizedDishes(any())).thenReturn(
+                new ILogMeal.IngredientResult(991, "Steamed beans", List.of(detectedIngredient)));
+        Map<String, NutrientValue> nutrients = new LinkedHashMap<>();
+        nutrients.put("ENERGY", new NutrientValue("kcal", new BigDecimal("300"), DataConfidence.ESTIMATED));
+        nutrients.put("PROTEIN", new NutrientValue("g", new BigDecimal("30"), DataConfidence.ESTIMATED));
+        nutrients.put("CARBOHYDRATE", new NutrientValue("g", new BigDecimal("22.5"), DataConfidence.ESTIMATED));
+        nutrients.put("FAT", new NutrientValue("g", new BigDecimal("12"), DataConfidence.ESTIMATED));
+        nutrients.put("SUGAR", new NutrientValue("g", new BigDecimal("3"), DataConfidence.ESTIMATED));
+        nutrients.put("SODIUM", new NutrientValue("mg", new BigDecimal("450"), DataConfidence.ESTIMATED));
+        nutrients.put("FIBER", new NutrientValue("g", new BigDecimal("6"), DataConfidence.ESTIMATED));
+        when(provider.analyzeConfirmedIngredients(any(), any())).thenAnswer(invocation ->
+                new ILogMeal.Result(991, "Steamed beans", invocation.getArgument(1), nutrients));
+        IFoodAnalysis service = context.getBean(IFoodAnalysis.class);
+        var recognitionRequest = new EatingOutRecognitionRequest();
+        recognitionRequest.setImage(new MockMultipartFile("image", "meal.jpg", "image/jpeg", new byte[]{1}));
+
+        EatingOutRecognitionResponse recognition = service.recognizeEatingOutImage(userId, recognitionRequest);
+        var editedRequest = new EatingOutDraftAnalysisRequest(null,
+                List.of(new EatingOutDraftAnalysisRequest.IngredientAmount("1:1", new BigDecimal("150"))));
+        GlobalException wrongStage = assertThrows(GlobalException.class,
+                () -> service.analyzeEatingOutDraft(userId, recognition.draftId(), editedRequest));
+        assertEquals(ErrorCode.CONFLICT, wrongStage.getErrorCode());
+        EatingOutIngredientDraftResponse ingredients = service.confirmEatingOutDish(userId, recognition.draftId());
+        assertThrows(GlobalException.class, () -> service.confirmEatingOutDish(otherUserId, recognition.draftId()));
+        GlobalException wrongKey = assertThrows(GlobalException.class, () -> service.analyzeEatingOutDraft(userId,
+                recognition.draftId(), new EatingOutDraftAnalysisRequest(null,
+                        List.of(new EatingOutDraftAnalysisRequest.IngredientAmount("missing", BigDecimal.ONE)))));
+        assertEquals(ErrorCode.DATA_INVALID, wrongKey.getErrorCode());
+        GlobalException zeroAmount = assertThrows(GlobalException.class, () -> service.analyzeEatingOutDraft(userId,
+                recognition.draftId(), new EatingOutDraftAnalysisRequest(null,
+                        List.of(new EatingOutDraftAnalysisRequest.IngredientAmount("1:1", BigDecimal.ZERO)))));
+        assertEquals(ErrorCode.DATA_INVALID, zeroAmount.getErrorCode());
+        FoodAnalysisResponse analysis = service.analyzeEatingOutDraft(userId, recognition.draftId(), editedRequest);
+
+        assertEquals("Steamed beans", recognition.dishName());
+        assertEquals(new BigDecimal("100"), ingredients.ingredients().getFirst().amount());
+        assertEquals(new BigDecimal("150"), analysis.recipe().getIngredients().getFirst().getQuantity());
+        assertEquals(new BigDecimal("300.0000"), analysis.nutrition().get("ENERGY").amount());
+        assertThrows(GlobalException.class, () -> service.confirmEatingOutDish(userId, recognition.draftId()));
+        verify(provider).analyzeConfirmedIngredients(any(), argThat(values ->
+                values.size() == 1 && values.getFirst().amount().compareTo(new BigDecimal("150")) == 0));
     }
 
     @Test void dishFactsPerServingBackfillIncompleteRecipeNutritionAndKeepRecipeSteps() {
@@ -228,7 +325,7 @@ class AiMealFlowIntegrationTest {
         assertEquals(new BigDecimal("25"), restored.recipe().getIngredients().getFirst().getQuantity());
         assertEquals(gramId, restored.recipe().getIngredients().getFirst().getUnit().getId());
         var rejected = assertThrows(GlobalException.class, () -> context.getBean(IRecipeAdjustment.class)
-                .adjust(userId, analysis.id(), new RecipeAdjustmentRequest("Giảm khẩu phần")));
+                .adjust(userId, analysis.id()));
         assertEquals(ErrorCode.CONFLICT, rejected.getErrorCode());
 
         var meal = context.getBean(IMealLog.class).eat(userId, new MealLogRequest(analysis.id(),
@@ -279,7 +376,7 @@ class AiMealFlowIntegrationTest {
         when(context.getBean(IAiProvider.class).generate(anyString(), anyString())).thenReturn(new AiDraft(
                 "Bạn có thể thử giảm lượng nguyên liệu.", List.of(), "", List.of(new AiDraft.IngredientChange(ingredientId.toString(), new BigDecimal("50"))), 20));
         var service = context.getBean(IRecipeAdjustment.class);
-        var result = service.adjust(userId, before.id(), new RecipeAdjustmentRequest("Giảm khẩu phần"));
+        var result = service.adjust(userId, before.id());
         assertNotNull(result.id());
         assertNotEquals(recipeId, result.after().recipe().getId());
         assertEquals(new BigDecimal("50.0000"), result.after().nutrition().get("ENERGY").amount());
@@ -292,7 +389,7 @@ class AiMealFlowIntegrationTest {
         });
         when(context.getBean(IAiProvider.class).generate(anyString(), anyString())).thenReturn(new AiDraft(
                 "Có thể điều chỉnh.", List.of(), "", List.of(new AiDraft.IngredientChange(UUID.randomUUID().toString(), BigDecimal.ONE)), 20));
-        var rejected = service.adjust(userId, before.id(), new RecipeAdjustmentRequest("Thay nguyên liệu"));
+        var rejected = service.adjust(userId, before.id());
         assertNull(rejected.after());
         assertEquals(AiStatus.UNAVAILABLE, rejected.ai().status());
         assertEquals(1, context.getBean(RecipeAdjustmentRepository.class).count());

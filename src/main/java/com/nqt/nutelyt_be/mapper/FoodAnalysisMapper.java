@@ -8,6 +8,6 @@ public interface FoodAnalysisMapper {
     @Mapping(target = "createdAt", source = "entity.createdAt")
     @Mapping(target = "recipe", source = "snapshot.recipe")
     @Mapping(target = "eatingContext", source = "snapshot.eatingContext")
+    @Mapping(target = "source", source = "snapshot.source")
     FoodAnalysisResponse toResponse(FoodAnalysis entity, FoodAnalysisResponse snapshot);
 }
-

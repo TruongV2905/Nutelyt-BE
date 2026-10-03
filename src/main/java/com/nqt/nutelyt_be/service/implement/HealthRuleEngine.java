@@ -12,6 +12,16 @@ public class HealthRuleEngine {
     private final List<IHealthRule> rules;
     public AssessmentResponse evaluate(UserNutritionContext user, List<RecipeIngredient> ingredients,
             Map<String, NutrientValue> nutrients) {
+        return evaluate(user, ingredients, nutrients, false);
+    }
+
+    public AssessmentResponse evaluateExternal(UserNutritionContext user, List<RecipeIngredient> ingredients,
+            Map<String, NutrientValue> nutrients) {
+        return evaluate(user, ingredients, nutrients, true);
+    }
+
+    private AssessmentResponse evaluate(UserNutritionContext user, List<RecipeIngredient> ingredients,
+            Map<String, NutrientValue> nutrients, boolean externalIngredients) {
         var observations = new ArrayList<AssessmentResponse.Observation>();
         boolean complete = user.profileAvailable() && !nutrients.isEmpty()
                 && nutrients.values().stream().allMatch(n -> n.amount() != null);
@@ -21,7 +31,7 @@ public class HealthRuleEngine {
             var result = rule.evaluate(user, ingredients, nutrients);
             observations.addAll(result.observations());
             conflict |= result.hardConflict();
-            complete &= result.complete();
+            if (!externalIngredients || !(rule instanceof CatalogSafetyRule)) complete &= result.complete();
             if (rule instanceof CatalogSafetyRule) safetyComplete = result.complete();
         }
         if (nutrients.isEmpty() || nutrients.values().stream().anyMatch(n -> n.amount() == null))
@@ -33,4 +43,3 @@ public class HealthRuleEngine {
         return new AssessmentResponse(score, level, conflict, safetyComplete, List.copyOf(observations));
     }
 }
-

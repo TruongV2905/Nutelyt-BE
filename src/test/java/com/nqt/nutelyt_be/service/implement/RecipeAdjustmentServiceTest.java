@@ -2,7 +2,6 @@ package com.nqt.nutelyt_be.service.implement;
 
 import com.nqt.nutelyt_be.constant.*;
 import com.nqt.nutelyt_be.entity.*;
-import com.nqt.nutelyt_be.model.request.RecipeAdjustmentRequest;
 import com.nqt.nutelyt_be.model.response.*;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -61,14 +60,19 @@ class RecipeAdjustmentServiceTest {
         var expected = new RecipeAdjustmentResponse(UUID.randomUUID(), before, before, available());
         when(persistence.save(eq(userId), eq(before), eq(original), any())).thenReturn(expected);
 
-        assertSame(expected, service.adjust(userId, before.id(), new RecipeAdjustmentRequest("Giảm lượng đậu")));
+        assertSame(expected, service.adjust(userId, before.id()));
 
         var context = ArgumentCaptor.forClass(Object.class);
         verify(ai).generate(eq(userId), eq("ADJUST_RECIPE"), context.capture());
-        var allowed = (List<?>) ((Map<?, ?>) context.getValue()).get("adjustableIngredients");
+        var generatedContext = (Map<?, ?>) context.getValue();
+        var allowed = (List<?>) generatedContext.get("adjustableIngredients");
         assertEquals(1, allowed.size());
         assertEquals(ingredient.getId(), ((Map<?, ?>) allowed.getFirst()).get("ingredientId"));
         assertEquals(new BigDecimal("1000"), ((Map<?, ?>) allowed.getFirst()).get("maximumQuantity"));
+        assertEquals("HEALTH_PROFILE_AND_NUTRIENT_RULES",
+                ((Map<?, ?>) generatedContext.get("adjustmentBasis")).get("source"));
+        assertFalse(generatedContext.containsKey("instruction"));
+        assertSame(original.assessment(), generatedContext.get("assessment"));
         var candidate = ArgumentCaptor.forClass(Recipe.class);
         verify(data).prepareRecipe(eq(userId), candidate.capture(), eq(EatingContext.HOME_CUSTOM), eq(BigDecimal.ONE));
         assertEquals(new BigDecimal("50"), candidate.getValue().getIngredients().getFirst().getQuantity());
@@ -82,7 +86,7 @@ class RecipeAdjustmentServiceTest {
     @Test void noEditableIngredientsSkipsProviderAndPersistence() {
         ingredient.getUnit().setIsActive(false);
 
-        var result = service.adjust(userId, before.id(), new RecipeAdjustmentRequest("Giảm lượng đậu"));
+        var result = service.adjust(userId, before.id());
 
         assertSame(before, result.before());
         assertNull(result.after());
@@ -129,13 +133,32 @@ class RecipeAdjustmentServiceTest {
         when(ai.generate(eq(userId), eq("ADJUST_RECIPE"), any())).thenReturn(
                 new AiOrchestrator.Generation(available(), List.of(change(UUID.randomUUID(), "50"))));
 
-        var result = service.adjust(userId, before.id(), new RecipeAdjustmentRequest("Giảm lượng đậu"));
+        var result = service.adjust(userId, before.id());
 
         assertNull(result.id());
         assertNull(result.after());
         assertEquals(AiStatus.UNAVAILABLE, result.ai().status());
         verifyNoInteractions(persistence);
         verify(data, never()).prepareRecipe(any(), any(), any(), any());
+    }
+
+    @Test void rejectsAProposalThatMakesTheRecipeLessSuitableForTheHealthProfile() {
+        when(ai.generate(eq(userId), eq("ADJUST_RECIPE"), any())).thenReturn(
+                new AiOrchestrator.Generation(available(), List.of(change(ingredient.getId(), "50"))));
+        var worseAssessment = new AssessmentResponse(60, SuitabilityLevel.CONSIDER, false, true,
+                List.of(new AssessmentResponse.Observation("ENERGY_LIMIT", "CAUTION", "Too high",
+                        new BigDecimal("200"), new BigDecimal("100"), "kcal", -40)));
+        var worse = new MealDataService.Prepared(recipe, recipe.getIngredients(), original.detail(), original.user(),
+                original.nutrients(), worseAssessment, original.portion(), original.actions());
+        when(data.prepareRecipe(eq(userId), any(), eq(EatingContext.HOME_CUSTOM), eq(BigDecimal.ONE)))
+                .thenReturn(worse);
+
+        var result = service.adjust(userId, before.id());
+
+        assertNull(result.id());
+        assertNull(result.after());
+        assertEquals(AiStatus.UNAVAILABLE, result.ai().status());
+        verifyNoInteractions(persistence);
     }
 
     @Test void cannotChangeUnresolvedFoodOrInactiveUnitEvenWithAKnownIngredientId() {

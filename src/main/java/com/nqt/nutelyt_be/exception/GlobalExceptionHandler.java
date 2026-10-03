@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 
 @Slf4j
 @RestControllerAdvice
@@ -58,6 +59,11 @@ public class GlobalExceptionHandler {
             return response(ErrorCode.INVALID_ENUM, null);
         }
         return response(ErrorCode.DATA_INVALID, null);
+    }
+
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    ResponseEntity<APIResponse<Object>> uploadTooLarge(MaxUploadSizeExceededException ex) {
+        return response(ErrorCode.DATA_INVALID, "Uploaded file is too large", null);
     }
 
     @ExceptionHandler(Exception.class)
