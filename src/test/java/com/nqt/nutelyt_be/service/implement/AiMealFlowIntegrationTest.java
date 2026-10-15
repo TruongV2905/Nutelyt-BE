@@ -27,6 +27,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
 import java.math.BigDecimal;
+import java.time.DayOfWeek;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.*;
@@ -185,7 +186,7 @@ class AiMealFlowIntegrationTest {
         assertThrows(GlobalException.class, () -> context.getBean(IFoodAnalysis.class).get(otherUserId, response.id()));
     }
 
-    @Test void eatingOutConfirmationFlowUsesUserEditedAmountsBeforeCreatingAnalysis() {
+    @Test void eatingOutConfirmationFlowUsesUserEditedAmountsAndRecordsEatenMeal() {
         ILogMeal provider = context.getBean(ILogMeal.class);
         var candidates = List.of(new ILogMeal.Candidate(41, "Steamed beans", new BigDecimal("0.91")));
         when(provider.recognize(any())).thenReturn(new ILogMeal.Recognition(991, "Steamed beans",
@@ -194,6 +195,9 @@ class AiMealFlowIntegrationTest {
                 "beans", new BigDecimal("100"), "g");
         when(provider.confirmRecognizedDishes(any())).thenReturn(
                 new ILogMeal.IngredientResult(991, "Steamed beans", List.of(detectedIngredient)));
+        when(context.getBean(IAiProvider.class).localizeEatingOutDraft(anyString(), anyString())).thenReturn(
+                new EatingOutDraftLocalization("Đậu hấp",
+                        List.of(new EatingOutDraftLocalization.Ingredient("1:1", "đậu")), 10));
         Map<String, NutrientValue> nutrients = new LinkedHashMap<>();
         nutrients.put("ENERGY", new NutrientValue("kcal", new BigDecimal("300"), DataConfidence.ESTIMATED));
         nutrients.put("PROTEIN", new NutrientValue("g", new BigDecimal("30"), DataConfidence.ESTIMATED));
@@ -203,7 +207,8 @@ class AiMealFlowIntegrationTest {
         nutrients.put("SODIUM", new NutrientValue("mg", new BigDecimal("450"), DataConfidence.ESTIMATED));
         nutrients.put("FIBER", new NutrientValue("g", new BigDecimal("6"), DataConfidence.ESTIMATED));
         when(provider.analyzeConfirmedIngredients(any(), any())).thenAnswer(invocation ->
-                new ILogMeal.Result(991, "Steamed beans", invocation.getArgument(1), nutrients));
+                new ILogMeal.Result(991, invocation.<ILogMeal.IngredientResult>getArgument(0).dishName(),
+                        invocation.getArgument(1), nutrients));
         IFoodAnalysis service = context.getBean(IFoodAnalysis.class);
         var recognitionRequest = new EatingOutRecognitionRequest();
         recognitionRequest.setImage(new MockMultipartFile("image", "meal.jpg", "image/jpeg", new byte[]{1}));
@@ -224,15 +229,41 @@ class AiMealFlowIntegrationTest {
                 recognition.draftId(), new EatingOutDraftAnalysisRequest(null,
                         List.of(new EatingOutDraftAnalysisRequest.IngredientAmount("1:1", BigDecimal.ZERO)))));
         assertEquals(ErrorCode.DATA_INVALID, zeroAmount.getErrorCode());
-        FoodAnalysisResponse analysis = service.analyzeEatingOutDraft(userId, recognition.draftId(), editedRequest);
+        UUID clientRequestId = UUID.randomUUID();
+        Instant consumedAt = Instant.now().minusSeconds(1);
+        EatingOutMealConfirmationResponse confirmed = service.confirmEatingOutMeal(userId, recognition.draftId(),
+                new EatingOutMealConfirmationRequest(null, "Green bean bowl",
+                        List.of(
+                                new EatingOutDraftAnalysisRequest.IngredientAmount(
+                                        "1:1", "green beans", new BigDecimal("150")),
+                                new EatingOutDraftAnalysisRequest.IngredientAmount(
+                                        "added:onion", "onion", new BigDecimal("25"))),
+                        clientRequestId, MealType.LUNCH, consumedAt));
+        FoodAnalysisResponse analysis = confirmed.analysis();
 
         assertEquals("Steamed beans", recognition.dishName());
+        assertEquals("Đậu hấp", ingredients.dishName());
+        assertEquals("đậu", ingredients.ingredients().getFirst().name());
         assertEquals(new BigDecimal("100"), ingredients.ingredients().getFirst().amount());
         assertEquals(new BigDecimal("150"), analysis.recipe().getIngredients().getFirst().getQuantity());
+        assertEquals(2, analysis.recipe().getIngredients().size());
+        assertEquals("onion", analysis.recipe().getIngredients().get(1).getFood().getName());
+        assertEquals(new BigDecimal("25"), analysis.recipe().getIngredients().get(1).getQuantity());
+        assertEquals("Green bean bowl", analysis.recipe().getName());
+        assertEquals("green beans", analysis.recipe().getIngredients().getFirst().getFood().getName());
         assertEquals(new BigDecimal("300.0000"), analysis.nutrition().get("ENERGY").amount());
+        assertEquals(analysis.id(), confirmed.mealLog().analysisId());
+        assertEquals(clientRequestId, confirmed.mealLog().clientRequestId());
+        assertEquals(MealType.LUNCH, confirmed.mealLog().mealType());
+        assertEquals(new BigDecimal("300.0000"), confirmed.mealLog().nutrition().get("ENERGY").amount());
+        tx.executeWithoutResult(status -> assertEquals(MealDecision.EAT,
+                em.find(FoodAnalysis.class, analysis.id()).getDecision()));
         assertThrows(GlobalException.class, () -> service.confirmEatingOutDish(userId, recognition.draftId()));
         verify(provider).analyzeConfirmedIngredients(any(), argThat(values ->
-                values.size() == 1 && values.getFirst().amount().compareTo(new BigDecimal("150")) == 0));
+                values.size() == 2 && values.getFirst().amount().compareTo(new BigDecimal("150")) == 0
+                        && "green beans".equals(values.getFirst().name()) && values.getFirst().providerId() == null
+                        && "onion".equals(values.get(1).name()) && values.get(1).providerId() == null
+                        && "g".equals(values.get(1).unit())));
     }
 
     @Test void dishFactsPerServingBackfillIncompleteRecipeNutritionAndKeepRecipeSteps() {
@@ -278,9 +309,25 @@ class AiMealFlowIntegrationTest {
                 UUID.randomUUID(), BigDecimal.ONE, request.mealType(), request.consumedAt())));
         assertThrows(GlobalException.class, () -> meals.decide(userId, analysis.id(), new AnalysisDecisionRequest(MealDecision.NOT_EAT)));
         tx.executeWithoutResult(status -> em.createQuery("update FoodNutrient n set n.amount = 999").executeUpdate());
-        assertEquals(new BigDecimal("50.0000"), meals.dashboard(userId).totals().get("ENERGY").amount());
-        assertEquals(7, meals.dashboard(userId).days().size());
-        assertEquals(1, meals.dashboard(userId).mealCount());
+        DashboardResponse dashboard = meals.dashboard(userId, 14);
+        assertEquals(new BigDecimal("50.0000"), dashboard.totals().get("ENERGY").amount());
+        assertEquals(new BigDecimal("3.5714"), dashboard.averages().get("ENERGY").amount());
+        assertEquals(14, dashboard.days().size());
+        assertEquals(14, dashboard.trackedDays());
+        assertEquals(1, dashboard.daysWithMeals());
+        assertEquals(1, dashboard.mealCount());
+        assertEquals(first.id(), dashboard.recentMeals().getFirst().mealLogId());
+        assertFalse(dashboard.foodGroups().isEmpty());
+        DashboardResponse currentWeek = meals.dashboard(userId);
+        assertEquals(DayOfWeek.MONDAY, currentWeek.from().getDayOfWeek());
+        assertEquals(DayOfWeek.SUNDAY, currentWeek.to().getDayOfWeek());
+        assertEquals(currentWeek.from().plusDays(6), currentWeek.to());
+        assertEquals(currentWeek.from(), currentWeek.days().getFirst().date());
+        assertEquals(currentWeek.to(), currentWeek.days().getLast().date());
+        assertEquals(AiStatus.AVAILABLE, meals.weeklyInsight(userId, 7).status());
+        when(context.getBean(IAiProvider.class).generate(anyString(), anyString()))
+                .thenThrow(new RuntimeException("provider unavailable"));
+        assertEquals(AiStatus.UNAVAILABLE, meals.weeklyInsight(otherUserId, 7).status());
         assertEquals(new BigDecimal("100.0000"), analyses.get(userId, analysis.id()).nutrition().get("ENERGY").amount());
         assertEquals(0, meals.dashboard(otherUserId).mealCount());
     }
@@ -369,6 +416,90 @@ class AiMealFlowIntegrationTest {
         assertNull(unavailable.assessment().score());
         assertEquals(SuitabilityLevel.UNKNOWN, unavailable.assessment().level());
         assertTrue(unavailable.assessment().observations().stream().anyMatch(o -> o.code().equals("GOAL_RULES_UNAVAILABLE")));
+    }
+
+    @Test void canonicalEnergyAliasAndUnrelatedUnknownNutrientsDoNotBlockApplicableRules() {
+        tx.executeWithoutResult(status -> {
+            Nutrient energy = em.createQuery("select n from Nutrient n where n.code = 'ENERGY'", Nutrient.class)
+                    .getSingleResult();
+            energy.setCode("ENERGY_KCAL");
+            Nutrient sugar = em.createQuery("select n from Nutrient n where n.code = 'SUGAR'", Nutrient.class)
+                    .getSingleResult();
+            sugar.setCode("ADDED_SUGAR");
+            context.getBean(NutrientRuleRepository.class).findAll().getFirst().setNutrientCode("ENERGY_KCAL");
+            MedicalCondition hypertension = MedicalCondition.builder().code("HYPERTENSION").name("Hypertension").build();
+            em.persist(hypertension);
+            context.getBean(HealthProfileRepository.class).findByUserId(userId).orElseThrow()
+                    .getMedicalConditions().add(hypertension);
+            NutrientRule sodiumRule = new NutrientRule();
+            sodiumRule.setCode("HYPERTENSION_SODIUM");
+            sodiumRule.setNutrientCode("SODIUM");
+            sodiumRule.setUnit("mg");
+            sodiumRule.setReferencePerMeal(new BigDecimal("5"));
+            sodiumRule.setConditionCodes(Set.of("HYPERTENSION"));
+            sodiumRule.setPenalty(25);
+            sodiumRule.setReference("Synthetic hypertension threshold for integration testing");
+            em.persist(sodiumRule);
+        });
+
+        var analysis = context.getBean(IFoodAnalysis.class).analyze(userId, request(EatingContext.HOME_CUSTOM));
+
+        assertEquals(new BigDecimal("100.0000"), analysis.nutrition().get("ENERGY").amount());
+        assertEquals(analysis.nutrition().get("ENERGY_KCAL"), analysis.nutrition().get("ENERGY"));
+        assertEquals(DataConfidence.UNKNOWN, analysis.nutrition().get("SUGAR").confidence());
+        assertEquals(new BigDecimal("10.0000"), analysis.nutrition().get("ADDED_SUGAR").amount());
+        assertEquals(75, analysis.assessment().score());
+        assertEquals(SuitabilityLevel.CONSIDER, analysis.assessment().level());
+        assertTrue(analysis.assessment().observations().stream()
+                .anyMatch(observation -> observation.code().equals("HYPERTENSION_SODIUM")
+                        && new BigDecimal("10.0000").equals(observation.actual())));
+        assertTrue(analysis.assessment().observations().stream()
+                .anyMatch(observation -> observation.code().equals("NUTRITION_INCOMPLETE")));
+        assertEquals(new BigDecimal("0.5"), analysis.recommendedServing().min());
+        assertTrue(analysis.recommendedServing().reasonCodes().contains("HYPERTENSION_SODIUM"));
+    }
+
+    @Test void knownHealthRiskIsNotMaskedByAnotherApplicableUnknownNutrient() {
+        tx.executeWithoutResult(status -> {
+            Nutrient sugar = em.createQuery("select n from Nutrient n where n.code = 'SUGAR'", Nutrient.class)
+                    .getSingleResult();
+            sugar.setCode("ADDED_SUGAR");
+            MedicalCondition hypertension = MedicalCondition.builder().code("HYPERTENSION").name("Hypertension").build();
+            em.persist(hypertension);
+            context.getBean(HealthProfileRepository.class).findByUserId(userId).orElseThrow()
+                    .getMedicalConditions().add(hypertension);
+
+            NutrientRule sodiumRule = new NutrientRule();
+            sodiumRule.setCode("HYPERTENSION_SODIUM");
+            sodiumRule.setNutrientCode("SODIUM");
+            sodiumRule.setUnit("mg");
+            sodiumRule.setReferencePerMeal(new BigDecimal("5"));
+            sodiumRule.setConditionCodes(Set.of("HYPERTENSION"));
+            sodiumRule.setPenalty(25);
+            sodiumRule.setReference("Synthetic hypertension threshold for integration testing");
+            em.persist(sodiumRule);
+
+            NutrientRule sugarRule = new NutrientRule();
+            sugarRule.setCode("HYPERTENSION_SUGAR");
+            sugarRule.setNutrientCode("SUGAR");
+            sugarRule.setUnit("g");
+            sugarRule.setReferencePerMeal(new BigDecimal("5"));
+            sugarRule.setConditionCodes(Set.of("HYPERTENSION"));
+            sugarRule.setPenalty(15);
+            sugarRule.setReference("Synthetic missing-nutrient rule for integration testing");
+            em.persist(sugarRule);
+        });
+
+        var analysis = context.getBean(IFoodAnalysis.class).analyze(userId, request(EatingContext.HOME_CUSTOM));
+
+        assertNull(analysis.assessment().score());
+        assertEquals(SuitabilityLevel.CONSIDER, analysis.assessment().level());
+        assertTrue(analysis.assessment().observations().stream()
+                .anyMatch(observation -> observation.code().equals("HYPERTENSION_SODIUM")));
+        assertTrue(analysis.assessment().observations().stream()
+                .anyMatch(observation -> observation.code().equals("HYPERTENSION_SUGAR_UNKNOWN")));
+        assertEquals(new BigDecimal("0.5"), analysis.recommendedServing().min());
+        assertTrue(analysis.recommendedServing().reasonCodes().contains("HYPERTENSION_SODIUM"));
     }
 
     @Test void adjustmentsValidateReferencesRecalculateAndKeepOriginalRecipe() {

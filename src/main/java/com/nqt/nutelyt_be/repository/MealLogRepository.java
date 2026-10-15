@@ -8,6 +8,7 @@ public interface MealLogRepository extends JpaRepository<MealLog, UUID> {
     Optional<MealLog> findByUserIdAndClientRequestId(UUID userId, UUID clientRequestId);
     boolean existsByAnalysisId(UUID analysisId);
     Page<MealLog> findAllByUserId(UUID userId, Pageable pageable);
+    @org.springframework.data.jpa.repository.EntityGraph(attributePaths = "analysis")
     List<MealLog> findAllByUserIdAndConsumedAtGreaterThanEqualAndConsumedAtLessThanOrderByConsumedAtAsc(
             UUID userId, java.time.Instant from, java.time.Instant to);
 

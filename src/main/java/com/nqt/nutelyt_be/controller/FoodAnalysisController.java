@@ -42,7 +42,7 @@ public class FoodAnalysisController {
                 service.recognizeEatingOutImage(PrincipalUtil.userId(principal), request), true));
     }
     @PostMapping("/meal-analysis/eating-out/recognitions/{draftId}/confirm")
-    @Operation(summary = "Confirm the top recognized dishes and retrieve editable ingredient amounts")
+    @Operation(summary = "Confirm recognized dishes and retrieve an AI-localized editable dish and ingredient draft")
     public ResponseEntity<APIResponse<EatingOutIngredientDraftResponse>> confirmEatingOutDish(Principal principal,
             @PathVariable UUID draftId) {
         return ResponseEntity.ok(APIResponse.response(200, "eating-out dish confirmed",
@@ -54,6 +54,13 @@ public class FoodAnalysisController {
             @PathVariable UUID draftId, @RequestBody @Valid EatingOutDraftAnalysisRequest request) {
         return ResponseEntity.status(201).body(APIResponse.response(201, "eating-out analysis created",
                 service.analyzeEatingOutDraft(PrincipalUtil.userId(principal), draftId, request), true));
+    }
+    @PostMapping("/meal-analysis/eating-out/recognitions/{draftId}/consume")
+    @Operation(summary = "Confirm the edited eating-out meal, create its analysis, and record EAT")
+    public ResponseEntity<APIResponse<EatingOutMealConfirmationResponse>> confirmEatingOutMeal(Principal principal,
+            @PathVariable UUID draftId, @RequestBody @Valid EatingOutMealConfirmationRequest request) {
+        return ResponseEntity.status(201).body(APIResponse.response(201, "eating-out meal confirmed",
+                service.confirmEatingOutMeal(PrincipalUtil.userId(principal), draftId, request), true));
     }
     @GetMapping("/meal-analysis/{id}") @Operation(summary = "Read my analysis snapshot")
     public ResponseEntity<APIResponse<FoodAnalysisResponse>> get(Principal principal, @PathVariable UUID id) {

@@ -23,8 +23,9 @@ public class HealthRuleEngine {
     private AssessmentResponse evaluate(UserNutritionContext user, List<RecipeIngredient> ingredients,
             Map<String, NutrientValue> nutrients, boolean externalIngredients) {
         var observations = new ArrayList<AssessmentResponse.Observation>();
-        boolean complete = user.profileAvailable() && !nutrients.isEmpty()
-                && nutrients.values().stream().allMatch(n -> n.amount() != null);
+        // Each health rule owns the completeness of the nutrients it actually uses.
+        // Missing unrelated display nutrients must not suppress an otherwise valid assessment.
+        boolean complete = user.profileAvailable() && !nutrients.isEmpty();
         boolean safetyComplete = false;
         boolean conflict = false;
         for (IHealthRule rule : rules) {
@@ -37,9 +38,25 @@ public class HealthRuleEngine {
         if (nutrients.isEmpty() || nutrients.values().stream().anyMatch(n -> n.amount() == null))
             observations.add(new AssessmentResponse.Observation("NUTRITION_INCOMPLETE", "UNKNOWN",
                     "Một số dữ liệu dinh dưỡng chưa xác định.", null, null, null, 0));
-        Integer score = complete ? Math.clamp(100 + observations.stream().mapToInt(AssessmentResponse.Observation::scoreDelta).sum(), 0, 100) : null;
-        SuitabilityLevel level = score == null ? SuitabilityLevel.UNKNOWN : score >= 85 ? SuitabilityLevel.VERY_SUITABLE
-                : score >= 70 ? SuitabilityLevel.SUITABLE : score >= 50 ? SuitabilityLevel.CONSIDER : SuitabilityLevel.LESS_SUITABLE;
+        Integer score = complete ? Math.clamp(100 + observations.stream()
+                .mapToInt(AssessmentResponse.Observation::scoreDelta).sum(), 0, 100) : null;
+        SuitabilityLevel level = suitabilityLevel(score, conflict, observations);
         return new AssessmentResponse(score, level, conflict, safetyComplete, List.copyOf(observations));
+    }
+
+    private SuitabilityLevel suitabilityLevel(Integer score, boolean hardConflict,
+            List<AssessmentResponse.Observation> observations) {
+        if (hardConflict) return SuitabilityLevel.LESS_SUITABLE;
+        int knownPenalty = observations.stream()
+                .mapToInt(observation -> Math.max(0, -observation.scoreDelta()))
+                .sum();
+        if (knownPenalty > 0) {
+            int knownRiskScore = Math.clamp(100 - knownPenalty, 0, 100);
+            return knownRiskScore < 50 ? SuitabilityLevel.LESS_SUITABLE : SuitabilityLevel.CONSIDER;
+        }
+        if (score == null) return SuitabilityLevel.UNKNOWN;
+        return score >= 85 ? SuitabilityLevel.VERY_SUITABLE
+                : score >= 70 ? SuitabilityLevel.SUITABLE
+                : score >= 50 ? SuitabilityLevel.CONSIDER : SuitabilityLevel.LESS_SUITABLE;
     }
 }

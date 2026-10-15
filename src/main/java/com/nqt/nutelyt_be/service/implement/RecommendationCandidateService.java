@@ -63,13 +63,15 @@ public class RecommendationCandidateService {
                 Sort.by("name").and(Sort.by("id"))));
         if (pool.isEmpty()) return new Selection(List.of(), unresolved, false);
         var profile = data.context(userId);
-        boolean requiresSafety = profile.dietCode() != null || !profile.allergyIds().isEmpty() || !profile.customAllergies().isEmpty();
         Instant now = Instant.now();
         Set<UUID> recent = logs.findRecentRecipeIds(userId, now.minus(7, ChronoUnit.DAYS), now);
         var candidates = new ArrayList<MealRecommendationResponse.Candidate>();
         for (var prepared : data.prepareRecommendationRecipes(pool.getContent(), profile)) {
             Recipe recipe = prepared.recipe();
-            if (prepared.assessment().hardConflict() || (requiresSafety && !prepared.assessment().safetyComplete())) continue;
+            // Incomplete catalog safety data is already exposed through the assessment so the
+            // client can warn and ask for confirmation. Only a known conflict must hide a recipe;
+            // otherwise imported catalogs whose foods are not reviewed yet produce no cards at all.
+            if (prepared.assessment().hardConflict()) continue;
             List<String> matched = new ArrayList<>(), missing = new ArrayList<>(), optional = new ArrayList<>();
             int required = 0, matchedRequired = 0;
             for (RecipeIngredient ingredient : distinctIngredients(prepared.ingredients())) {

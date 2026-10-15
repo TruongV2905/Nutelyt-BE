@@ -30,10 +30,20 @@ public class MealLogController {
             @ParameterObject @ModelAttribute @Valid HistoryRequest request) {
         return ResponseEntity.ok(APIResponse.response(200, "meal history", service.history(PrincipalUtil.userId(principal), request), true));
     }
-    @GetMapping("/dashboard") @Operation(summary = "Nutrition totals from confirmed meals over seven calendar days")
+    @GetMapping("/dashboard") @Operation(summary = "Nutrition dashboard; days=7 uses the current Monday-to-Sunday week")
     public ResponseEntity<APIResponse<DashboardResponse>> dashboard(Principal principal,
             @ParameterObject @ModelAttribute @Valid DashboardRequest request) {
-        return ResponseEntity.ok(APIResponse.response(200, "seven-day dashboard", service.dashboard(PrincipalUtil.userId(principal)), true));
+        return ResponseEntity.ok(APIResponse.response(200, "dashboard retrieved",
+                service.dashboard(PrincipalUtil.userId(principal), request.getDays()), true));
+    }
+
+    @GetMapping("/dashboard/weekly-insight") @Operation(summary = "AI interpretation of approved dashboard facts")
+    public ResponseEntity<APIResponse<WeeklyInsightResponse>> weeklyInsight(Principal principal,
+            @ParameterObject @ModelAttribute @Valid DashboardRequest request) {
+        WeeklyInsightResponse result = service.weeklyInsight(PrincipalUtil.userId(principal), request.getDays());
+        String message = result.status() == com.nqt.nutelyt_be.constant.AiStatus.AVAILABLE
+                ? "weekly insight retrieved" : "weekly insight unavailable";
+        return ResponseEntity.ok(APIResponse.response(200, message, result, true));
     }
 }
 

@@ -8,6 +8,8 @@ public interface IFoodAnalysis {
     EatingOutRecognitionResponse recognizeEatingOutImage(UUID userId, EatingOutRecognitionRequest request);
     EatingOutIngredientDraftResponse confirmEatingOutDish(UUID userId, UUID draftId);
     FoodAnalysisResponse analyzeEatingOutDraft(UUID userId, UUID draftId, EatingOutDraftAnalysisRequest request);
+    EatingOutMealConfirmationResponse confirmEatingOutMeal(UUID userId, UUID draftId,
+            EatingOutMealConfirmationRequest request);
     FoodAnalysisResponse get(UUID userId, UUID id);
     PageResponse<FoodAnalysisResponse> history(UUID userId, HistoryRequest request);
     AiResult eatingOutGuidance(UUID userId, UUID id);

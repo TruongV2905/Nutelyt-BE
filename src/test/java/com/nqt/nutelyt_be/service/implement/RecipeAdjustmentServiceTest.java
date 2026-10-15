@@ -55,10 +55,14 @@ class RecipeAdjustmentServiceTest {
         recipe.getIngredients().add(unresolved);
         when(ai.generate(eq(userId), eq("ADJUST_RECIPE"), any())).thenReturn(
                 new AiOrchestrator.Generation(available(), List.of(change(ingredient.getId(), "50"))));
+        var acceptedAssessment = new AssessmentResponse(100, SuitabilityLevel.VERY_SUITABLE,
+                false, true, List.of());
+        var accepted = new MealDataService.Prepared(recipe, recipe.getIngredients(), original.detail(), original.user(),
+                original.nutrients(), acceptedAssessment, original.portion(), original.actions());
         when(data.prepareRecipe(eq(userId), any(), eq(EatingContext.HOME_CUSTOM), eq(BigDecimal.ONE)))
-                .thenReturn(original);
+                .thenReturn(accepted);
         var expected = new RecipeAdjustmentResponse(UUID.randomUUID(), before, before, available());
-        when(persistence.save(eq(userId), eq(before), eq(original), any())).thenReturn(expected);
+        when(persistence.save(eq(userId), eq(before), eq(accepted), any())).thenReturn(expected);
 
         assertSame(expected, service.adjust(userId, before.id()));
 
@@ -71,6 +75,12 @@ class RecipeAdjustmentServiceTest {
         assertEquals(new BigDecimal("1000"), ((Map<?, ?>) allowed.getFirst()).get("maximumQuantity"));
         assertEquals("HEALTH_PROFILE_AND_NUTRIENT_RULES",
                 ((Map<?, ?>) generatedContext.get("adjustmentBasis")).get("source"));
+        assertEquals("ELIMINATE_PROFILE_CONFLICTS_AND_NUTRIENT_RULE_VIOLATIONS",
+                ((Map<?, ?>) generatedContext.get("adjustmentBasis")).get("objective"));
+        assertEquals(List.of("SAFETY_COMPLETE", "ALL_APPLICABLE_RULES_KNOWN",
+                        "NO_HARD_CONFLICT", "NO_NEGATIVE_OBSERVATIONS"),
+                ((Map<?, ?>) generatedContext.get("adjustmentBasis")).get("acceptanceCriteria"));
+        assertEquals(List.of(), generatedContext.get("healthRuleViolations"));
         assertFalse(generatedContext.containsKey("instruction"));
         assertSame(original.assessment(), generatedContext.get("assessment"));
         var candidate = ArgumentCaptor.forClass(Recipe.class);
@@ -80,7 +90,7 @@ class RecipeAdjustmentServiceTest {
         var order = inOrder(ai, data, persistence);
         order.verify(ai).generate(eq(userId), eq("ADJUST_RECIPE"), any());
         order.verify(data).prepareRecipe(eq(userId), any(), eq(EatingContext.HOME_CUSTOM), eq(BigDecimal.ONE));
-        order.verify(persistence).save(eq(userId), eq(before), eq(original), any());
+        order.verify(persistence).save(eq(userId), eq(before), eq(accepted), any());
     }
 
     @Test void noEditableIngredientsSkipsProviderAndPersistence() {
@@ -152,6 +162,60 @@ class RecipeAdjustmentServiceTest {
                 original.nutrients(), worseAssessment, original.portion(), original.actions());
         when(data.prepareRecipe(eq(userId), any(), eq(EatingContext.HOME_CUSTOM), eq(BigDecimal.ONE)))
                 .thenReturn(worse);
+
+        var result = service.adjust(userId, before.id());
+
+        assertNull(result.id());
+        assertNull(result.after());
+        assertEquals(AiStatus.UNAVAILABLE, result.ai().status());
+        verifyNoInteractions(persistence);
+    }
+
+    @Test void refinesAProposalByTheStrictestUpperHealthLimitUntilAllRulesAreSatisfied() {
+        when(ai.generate(eq(userId), eq("ADJUST_RECIPE"), any())).thenReturn(
+                new AiOrchestrator.Generation(available(), List.of(change(ingredient.getId(), "50"))));
+        var remainingViolation = new AssessmentResponse(40, SuitabilityLevel.LESS_SUITABLE, false, true,
+                List.of(
+                        new AssessmentResponse.Observation("DIABETES_CARBOHYDRATE", "CAUTION", "Still too high",
+                                new BigDecimal("65"), new BigDecimal("60"), "g", -20),
+                        new AssessmentResponse.Observation("DIABETES_SUGAR", "CAUTION", "Still too high",
+                                new BigDecimal("30"), new BigDecimal("20"), "g", -15),
+                        new AssessmentResponse.Observation("HYPERTENSION_SODIUM", "CAUTION", "Still too high",
+                                new BigDecimal("1000"), new BigDecimal("750"), "mg", -25)));
+        var proposedRecipe = service.buildCandidate(original, List.of(change(ingredient.getId(), "50")));
+        var adjusted = new MealDataService.Prepared(proposedRecipe, proposedRecipe.getIngredients(),
+                original.detail(), original.user(),
+                original.nutrients(), remainingViolation, original.portion(), original.actions());
+        var acceptedAssessment = new AssessmentResponse(100, SuitabilityLevel.VERY_SUITABLE,
+                false, true, List.of());
+        var accepted = new MealDataService.Prepared(recipe, recipe.getIngredients(), original.detail(), original.user(),
+                original.nutrients(), acceptedAssessment, original.portion(), original.actions());
+        when(data.prepareRecipe(eq(userId), any(), eq(EatingContext.HOME_CUSTOM), eq(BigDecimal.ONE)))
+                .thenReturn(adjusted, accepted);
+        var expected = new RecipeAdjustmentResponse(UUID.randomUUID(), before, before, available());
+        when(persistence.save(eq(userId), eq(before), eq(accepted), any())).thenReturn(expected);
+
+        var result = service.adjust(userId, before.id());
+
+        assertSame(expected, result);
+        var candidates = ArgumentCaptor.forClass(Recipe.class);
+        verify(data, times(2)).prepareRecipe(eq(userId), candidates.capture(),
+                eq(EatingContext.HOME_CUSTOM), eq(BigDecimal.ONE));
+        assertEquals(new BigDecimal("50"), candidates.getAllValues().getFirst().getIngredients().getFirst().getQuantity());
+        assertEquals(new BigDecimal("32.6666"), candidates.getAllValues().get(1).getIngredients().getFirst().getQuantity());
+        verify(persistence).save(eq(userId), eq(before), eq(accepted), any());
+    }
+
+    @Test void rejectsAProposalWhenApplicableHealthRulesCannotBeVerified() {
+        when(ai.generate(eq(userId), eq("ADJUST_RECIPE"), any())).thenReturn(
+                new AiOrchestrator.Generation(available(), List.of(change(ingredient.getId(), "50"))));
+        var unknownRule = new AssessmentResponse(null, SuitabilityLevel.UNKNOWN, false, true,
+                List.of(new AssessmentResponse.Observation("HYPERTENSION_SODIUM_UNKNOWN", "UNKNOWN",
+                        "Missing sodium", null, new BigDecimal("750"), "mg", 0)));
+        var adjusted = new MealDataService.Prepared(recipe, recipe.getIngredients(), original.detail(), original.user(),
+                original.nutrients(), unknownRule, original.portion(), original.actions());
+        when(data.prepareRecipe(eq(userId), any(), eq(EatingContext.HOME_CUSTOM), eq(BigDecimal.ONE)))
+                .thenReturn(adjusted);
 
         var result = service.adjust(userId, before.id());
 

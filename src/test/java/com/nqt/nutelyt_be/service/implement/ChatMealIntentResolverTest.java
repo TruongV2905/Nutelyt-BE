@@ -40,6 +40,14 @@ class ChatMealIntentResolverTest {
         assertNull(intent.dishName());
     }
 
+    @Test void recognizesIngredientAfterRecommendationCopula() {
+        var intent = resolver.resolve("Gợi ý món ăn là thịt gà", null);
+
+        assertEquals(BY_INGREDIENTS, intent.type());
+        assertEquals(List.of("thịt gà"), intent.ingredients());
+        assertEquals(EatingContext.HOME_RECOMMENDATION, intent.eatingContext());
+    }
+
     @Test void doesNotSplitConjunctionInsideIngredientNames() {
         var intent = resolver.resolve("Tôi có vanilla và cá vàng, cải bắp", null);
         assertEquals(List.of("vanilla", "cá vàng", "cải bắp"), intent.ingredients());
@@ -53,7 +61,8 @@ class ChatMealIntentResolverTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"hôm nay ăn gì", "gợi ý món ăn", "gợi ý giúp tôi vài món ăn", "Mình nên nấu món gì?",
+    @ValueSource(strings = {"hôm nay ăn gì", "gợi ý món ăn", "Gợi ý món ăn tại nhà", "gợi ý món ăn là gì",
+            "gợi ý giúp tôi vài món ăn", "Mình nên nấu món gì?",
             "gợi ý món ăn tốt cho sức khỏe"})
     void recognizesOpenRecommendations(String message) {
         var intent = resolver.resolve(message, null);

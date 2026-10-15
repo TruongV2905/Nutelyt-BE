@@ -3,6 +3,7 @@ package com.nqt.nutelyt_be.service.implement;
 import com.google.genai.errors.ApiException;
 import com.nqt.nutelyt_be.config.AiNutritionProperties;
 import com.nqt.nutelyt_be.model.response.AiDraft;
+import com.nqt.nutelyt_be.model.response.EatingOutDraftLocalization;
 import com.nqt.nutelyt_be.service.interfaces.IAiProvider;
 import com.nqt.nutelyt_be.utils.AiDraftValidator;
 import org.springframework.ai.chat.messages.SystemMessage;
@@ -31,7 +32,8 @@ public class GeminiAiProvider implements IAiProvider {
     private final AiNutritionProperties properties;
     private final ObjectMapper mapper;
     private final ObjectProvider<ChatModel> chatModels;
-    private final String outputSchema;
+    private final String aiDraftSchema;
+    private final String eatingOutDraftSchema;
     private final AtomicInteger failures = new AtomicInteger();
     private final AtomicLong openUntil = new AtomicLong();
 
@@ -41,7 +43,7 @@ public class GeminiAiProvider implements IAiProvider {
         this.mapper = mapper;
         this.chatModels = chatModels;
         // Large nested bounds can exceed Gemini's schema constraint limit; enforce them in AiDraftValidator.
-        this.outputSchema = mapper.writeValueAsString(Map.of("type", "object", "additionalProperties", false,
+        this.aiDraftSchema = mapper.writeValueAsString(Map.of("type", "object", "additionalProperties", false,
                 "required", List.of("summary", "suggestions", "followUp", "changes"),
                 "properties", Map.of(
                         "summary", Map.of("type", "string"),
@@ -53,12 +55,38 @@ public class GeminiAiProvider implements IAiProvider {
                                 "required", List.of("ingredientId", "quantity"),
                                 "properties", Map.of("ingredientId", Map.of("type", "string"),
                                         "quantity", Map.of("type", "number")))))));
+        this.eatingOutDraftSchema = mapper.writeValueAsString(Map.of(
+                "type", "object", "additionalProperties", false,
+                "required", List.of("dishName", "ingredients"),
+                "properties", Map.of(
+                        "dishName", Map.of("type", "string"),
+                        "ingredients", Map.of("type", "array", "maxItems", 100,
+                                "items", Map.of(
+                                        "type", "object", "additionalProperties", false,
+                                        "required", List.of("key", "name"),
+                                        "properties", Map.of(
+                                                "key", Map.of("type", "string"),
+                                                "name", Map.of("type", "string")))))));
     }
 
     @Override public String model() { return properties.getModel(); }
 
     @Override
     public AiDraft generate(String systemPrompt, String contextJson) {
+        Generated<AiDraft> generated = execute(systemPrompt, contextJson, aiDraftSchema, this::parseDraft);
+        AiDraft draft = generated.value();
+        return new AiDraft(draft.summary(), draft.suggestions(), draft.followUp(), draft.changes(), generated.tokens());
+    }
+
+    @Override
+    public EatingOutDraftLocalization localizeEatingOutDraft(String systemPrompt, String contextJson) {
+        Generated<EatingOutDraftLocalization> generated = execute(systemPrompt, contextJson, eatingOutDraftSchema,
+                this::parseEatingOutDraft);
+        return new EatingOutDraftLocalization(generated.value().dishName(), generated.value().ingredients(),
+                generated.tokens());
+    }
+
+    private <T> Generated<T> execute(String systemPrompt, String contextJson, String schema, OutputParser<T> parser) {
         if (!properties.isEnabled() || properties.getApiKey().isBlank() || model().isBlank())
             throw new AiUnavailable("NOT_CONFIGURED");
         if (System.currentTimeMillis() < openUntil.get()) throw new AiUnavailable("CIRCUIT_OPEN");
@@ -66,7 +94,7 @@ public class GeminiAiProvider implements IAiProvider {
 
         var options = GoogleGenAiChatOptions.builder().model(model()).temperature(0.2)
                 .candidateCount(1).includeThoughts(false)
-                .responseMimeType("application/json").responseSchema(outputSchema)
+                .responseMimeType("application/json").responseSchema(schema)
                 .maxOutputTokens(properties.getMaxOutputTokens()).build();
         var prompt = new Prompt(List.of(new SystemMessage(systemPrompt), new UserMessage(contextJson)), options);
         String failure = "PROVIDER_ERROR";
@@ -75,13 +103,12 @@ public class GeminiAiProvider implements IAiProvider {
                 ChatModel chatModel = chatModels.getIfAvailable();
                 if (chatModel == null) throw new AiUnavailable("NOT_CONFIGURED");
                 ChatResponse response = chatModel.call(prompt);
-                AiDraft draft = parseDraft(outputText(response));
-                if (!AiDraftValidator.isValid(draft)) throw new AiUnavailable("INVALID_OUTPUT");
+                T value = parser.parse(outputText(response));
                 failures.set(0);
                 openUntil.set(0);
                 Integer tokens = response.getMetadata().getUsage() == null ? null
                         : response.getMetadata().getUsage().getTotalTokens();
-                return new AiDraft(draft.summary(), draft.suggestions(), draft.followUp(), draft.changes(), tokens);
+                return new Generated<>(value, tokens);
             } catch (AiUnavailable invalid) {
                 failure = invalid.getMessage();
                 break;
@@ -125,7 +152,23 @@ public class GeminiAiProvider implements IAiProvider {
             if (!change.isObject() || change.size() != 2 || !change.path("ingredientId").isString()
                     || !change.path("quantity").isNumber())
                 throw new AiUnavailable("INVALID_OUTPUT");
-        return mapper.treeToValue(draft, AiDraft.class);
+        AiDraft result = mapper.treeToValue(draft, AiDraft.class);
+        if (!AiDraftValidator.isValid(result)) throw new AiUnavailable("INVALID_OUTPUT");
+        return result;
+    }
+
+    private EatingOutDraftLocalization parseEatingOutDraft(String output) {
+        JsonNode draft = mapper.reader().with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS,
+                DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY).readTree(output);
+        if (draft == null || !draft.isObject() || draft.size() != 2 || !draft.path("dishName").isString()
+                || !draft.path("ingredients").isArray())
+            throw new AiUnavailable("INVALID_OUTPUT");
+        for (JsonNode ingredient : draft.path("ingredients")) {
+            if (!ingredient.isObject() || ingredient.size() != 2 || !ingredient.path("key").isString()
+                    || !ingredient.path("name").isString())
+                throw new AiUnavailable("INVALID_OUTPUT");
+        }
+        return mapper.treeToValue(draft, EatingOutDraftLocalization.class);
     }
 
     private String outputText(ChatResponse response) {
@@ -155,6 +198,14 @@ public class GeminiAiProvider implements IAiProvider {
             if (current.getCause() == current) break;
         }
         return null;
+    }
+
+    private record Generated<T>(T value, Integer tokens) {
+    }
+
+    @FunctionalInterface
+    private interface OutputParser<T> {
+        T parse(String output);
     }
 
     public static class AiUnavailable extends RuntimeException {

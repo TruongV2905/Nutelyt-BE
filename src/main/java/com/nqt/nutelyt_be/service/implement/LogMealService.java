@@ -3,6 +3,7 @@ package com.nqt.nutelyt_be.service.implement;
 import com.nqt.nutelyt_be.config.LogMealProperties;
 import com.nqt.nutelyt_be.constant.DataConfidence;
 import com.nqt.nutelyt_be.constant.ErrorCode;
+import com.nqt.nutelyt_be.constant.NutrientCodes;
 import com.nqt.nutelyt_be.exception.GlobalException;
 import com.nqt.nutelyt_be.model.response.NutrientValue;
 import com.nqt.nutelyt_be.service.interfaces.ILogMeal;
@@ -45,9 +46,6 @@ public class LogMealService implements ILogMeal {
             Map.entry("SUGAR", "SUGAR"), Map.entry("SUGARS", "SUGAR"),
             Map.entry("NA", "SODIUM"), Map.entry("SODIUM", "SODIUM"),
             Map.entry("FIBTG", "FIBER"), Map.entry("FIBER", "FIBER"));
-    private static final Map<String, String> DEFAULT_UNITS = Map.of(
-            "ENERGY", "kcal", "PROTEIN", "g", "CARBOHYDRATE", "g", "FAT", "g",
-            "SUGAR", "g", "SODIUM", "mg", "FIBER", "g");
 
     private final LogMealProperties properties;
     private final RestClient client;
@@ -280,9 +278,9 @@ public class LogMealService implements ILogMeal {
             String rawUnit, boolean add) {
         if (rawCode == null || amount == null) return;
         String normalized = rawCode.trim().toUpperCase(Locale.ROOT).replace('-', '_').replace(' ', '_');
-        String code = NUTRIENT_CODES.getOrDefault(normalized, normalized);
+        String code = NutrientCodes.canonical(NUTRIENT_CODES.getOrDefault(normalized, normalized));
         String unit = normalizeUnit(rawUnit);
-        if (unit == null) unit = DEFAULT_UNITS.get(code);
+        if (unit == null) unit = NutrientCodes.standardUnit(code);
         if (unit == null || code.isBlank()) return;
         NutrientValue current = target.get(code);
         if (add && current != null && current.unit().equals(unit)) amount = current.amount().add(amount);

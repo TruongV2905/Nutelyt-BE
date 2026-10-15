@@ -142,10 +142,11 @@ public class MealDataService {
 
     private PortionResponse recommendedPortion(AssessmentResponse assessment) {
         boolean caution = assessment.observations().stream().anyMatch(o -> o.scoreDelta() < 0);
+        boolean canSuggest = !assessment.hardConflict() && (assessment.score() != null || caution);
         return new PortionResponse(
-                assessment.score() == null ? null : caution ? new BigDecimal("0.5") : BigDecimal.ONE,
-                assessment.score() == null ? null : BigDecimal.ONE, "SERVING",
-                assessment.score() == null ? DataConfidence.UNKNOWN : DataConfidence.ESTIMATED,
+                !canSuggest ? null : caution ? new BigDecimal("0.5") : BigDecimal.ONE,
+                !canSuggest ? null : BigDecimal.ONE, "SERVING",
+                canSuggest ? DataConfidence.ESTIMATED : DataConfidence.UNKNOWN,
                 assessment.observations().stream().filter(o -> o.scoreDelta() < 0)
                         .map(AssessmentResponse.Observation::code).distinct().toList());
     }
@@ -221,14 +222,21 @@ public class MealDataService {
 
     public Map<String, NutrientValue> scale(RecipeNutritionResponse base, BigDecimal servings, EatingContext context) {
         var result = new TreeMap<String, NutrientValue>();
-        Map.of("ENERGY", "kcal", "PROTEIN", "g", "CARBOHYDRATE", "g", "FAT", "g",
-                "SUGAR", "g", "SODIUM", "mg", "FIBER", "g")
+        NutrientCodes.coreUnits()
                 .forEach((code, unit) -> result.put(code, new NutrientValue(unit, null, DataConfidence.UNKNOWN)));
         for (var nutrient : base.getNutrients()) {
             BigDecimal amount = nutrient.getPerServingAmount() == null ? null
                     : nutrient.getPerServingAmount().multiply(servings).setScale(4, RoundingMode.HALF_UP);
-            result.put(nutrient.getCode(), new NutrientValue(nutrient.getUnit(), amount,
-                    amount == null ? DataConfidence.UNKNOWN : strategies.get(context).confidence(nutrient.getConfidence())));
+            var value = new NutrientValue(nutrient.getUnit(), amount,
+                    amount == null ? DataConfidence.UNKNOWN : strategies.get(context).confidence(nutrient.getConfidence()));
+            result.put(nutrient.getCode(), value);
+            String canonicalCode = NutrientCodes.canonical(nutrient.getCode());
+            NutrientValue canonicalValue = result.get(canonicalCode);
+            if (!canonicalCode.equals(nutrient.getCode()) && value.amount() != null
+                    && (canonicalValue == null || canonicalValue.amount() == null)
+                    && Objects.equals(NutrientCodes.standardUnit(canonicalCode), value.unit())) {
+                result.put(canonicalCode, value);
+            }
         }
         return result;
     }

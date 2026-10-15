@@ -2,6 +2,7 @@ package com.nqt.nutelyt_be.service.implement;
 
 import com.nqt.nutelyt_be.constant.DataConfidence;
 import com.nqt.nutelyt_be.constant.ErrorCode;
+import com.nqt.nutelyt_be.constant.NutrientCodes;
 import com.nqt.nutelyt_be.exception.GlobalException;
 import com.nqt.nutelyt_be.model.request.FoodNutrientsRequest;
 import com.nqt.nutelyt_be.model.request.NutrientRequest;
@@ -60,9 +61,6 @@ public class NutritionService implements INutrition {
     private static final MathContext PRECISION = MathContext.DECIMAL128;
     private static final List<String> UNIT_IMPORT_HEADERS = List.of("code", "name", "symbol");
     private static final List<String> NUTRIENT_IMPORT_HEADERS = List.of("code", "name", "unit", "description");
-    private static final Map<String, String> STANDARD_NUTRIENT_UNITS = Map.of(
-            "ENERGY", "kcal", "PROTEIN", "g", "CARBOHYDRATE", "g",
-            "FAT", "g", "SUGAR", "g", "FIBER", "g", "SODIUM", "mg");
     private final FoodNutrientRepository foodNutrientRepository;
     private final NutritionMapper nutritionMapper;
     private final FoodRepository foodRepository;
@@ -219,7 +217,7 @@ public class NutritionService implements INutrition {
     }
 
     private void validateStandardNutrientUnit(NutrientRequest request) {
-        String standardUnit = STANDARD_NUTRIENT_UNITS.get(request.code());
+        String standardUnit = NutrientCodes.standardUnit(request.code());
         if (standardUnit != null && !standardUnit.equals(request.unit().strip()))
             throw new GlobalException(ErrorCode.DATA_INVALID, "nutrient unit must be " + standardUnit);
     }

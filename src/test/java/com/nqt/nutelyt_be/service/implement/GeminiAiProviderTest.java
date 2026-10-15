@@ -2,6 +2,7 @@ package com.nqt.nutelyt_be.service.implement;
 import com.nqt.nutelyt_be.config.AiNutritionProperties;
 import com.nqt.nutelyt_be.config.SpringAiConfig;
 import com.google.genai.Client;
+import com.nqt.nutelyt_be.model.response.EatingOutDraftLocalization;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.*;
 import org.springframework.ai.chat.model.ChatModel;
@@ -89,6 +90,25 @@ class GeminiAiProviderTest {
         assertEquals("system", body.path("systemInstruction").path("parts").path(0).path("text").asText());
         assertEquals("{\"nutrition\":{}}", body.path("contents").path(0).path("parts").path(0).path("text").asText());
         assertFalse(requestBody.get().contains("test-secret"));
+    }
+
+    @Test void localizesEatingOutDraftWithItsDedicatedStrictSchema() {
+        response = completed(json.writeValueAsString(Map.of(
+                "dishName", "Cơm gà",
+                "ingredients", List.of(
+                        Map.of("key", "1:1", "name", "Cơm"),
+                        Map.of("key", "1:2", "name", "Thịt gà")))));
+
+        EatingOutDraftLocalization localized = provider().localizeEatingOutDraft("localizer", "{}");
+
+        assertEquals("Cơm gà", localized.dishName());
+        assertEquals("Thịt gà", localized.ingredients().get(1).name());
+        var schema = json.readTree(requestBody.get()).path("generationConfig").path("responseJsonSchema");
+        assertTrue(schema.path("required").toString().contains("dishName"));
+        assertTrue(schema.path("required").toString().contains("ingredients"));
+        assertEquals(100, schema.path("properties").path("ingredients").path("maxItems").asInt());
+        assertEquals("localizer", json.readTree(requestBody.get()).path("systemInstruction")
+                .path("parts").path(0).path("text").asText());
     }
     @Test void transientFailuresRetryBoundedlyAndOpenCircuit() {
         status = 503; response = "{}";

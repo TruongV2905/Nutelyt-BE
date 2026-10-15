@@ -33,7 +33,8 @@ public class ChatMealIntentResolver {
             "\\bnguyen lieu(?: (?:la|gom|co))?\\s*[:=]?\\s*");
     private static final Pattern COOKING_REQUEST = Pattern.compile("\\b(?:nau|lam|che bien|goi y|de xuat|cong thuc)\\b");
     private static final Pattern HOME_COOKING = Pattern.compile("\\b(?:nau|lam|che bien|cong thuc)\\b");
-    private static final Pattern WITH_INGREDIENTS = Pattern.compile("\\b(?:voi|tu|bang|su dung)\\s+");
+    private static final Pattern WITH_INGREDIENTS = Pattern.compile(
+            "\\b(?:voi|tu|bang|su dung|la(?!\\s+(?:gi|mon gi|mon nao)\\b))\\s+");
     private static final Pattern INGREDIENT_SUFFIX = Pattern.compile(
             "[, ]+(?:thi )?(?:co the )?(?:nau|lam|an) (?:duoc )?(?:mon )?(?:gi|nao)\\b.*$");
     private static final Pattern SEPARATOR = Pattern.compile("\\s*[,;/+&]\\s*|\\s+va\\s+");

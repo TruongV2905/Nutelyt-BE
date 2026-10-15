@@ -3,6 +3,7 @@ package com.nqt.nutelyt_be.service.implement;
 import com.nqt.nutelyt_be.constant.AiStatus;
 import com.nqt.nutelyt_be.entity.AiGenerationLog;
 import com.nqt.nutelyt_be.model.response.AiDraft;
+import com.nqt.nutelyt_be.model.response.EatingOutDraftLocalization;
 import com.nqt.nutelyt_be.repository.AiGenerationLogRepository;
 import com.nqt.nutelyt_be.service.interfaces.IAiProvider;
 import com.nqt.nutelyt_be.utils.NutritionSnapshotCodec;
@@ -58,5 +59,35 @@ class AiOrchestratorTest {
         when(provider.generate(anyString(), anyString())).thenReturn(new AiDraft("Món này có 100 kcal.",
                 List.of(), "", List.of(), null));
         assertEquals(AiStatus.UNAVAILABLE, orchestrator.generate(UUID.randomUUID(), "CHAT", Map.of()).result().status());
+    }
+
+    @Test void eatingOutLocalizationPreservesKeysAndFallsBackOnInvalidOutput() throws Exception {
+        IAiProvider provider = mock(IAiProvider.class);
+        AiGenerationLogRepository logs = mock(AiGenerationLogRepository.class);
+        when(provider.model()).thenReturn("test-model");
+        var orchestrator = new AiOrchestrator(provider, logs,
+                new NutritionSnapshotCodec(JsonMapper.builder().build()));
+        var original = List.of(new EatingOutDraftLocalization.Ingredient("1:1", "Rice"));
+        when(provider.localizeEatingOutDraft(anyString(), anyString())).thenReturn(
+                new EatingOutDraftLocalization("Cơm gà",
+                        List.of(new EatingOutDraftLocalization.Ingredient("1:1", "Cơm")), 12));
+
+        var localized = orchestrator.localizeEatingOutDraft(UUID.randomUUID(), "Chicken rice", original);
+
+        assertEquals("Cơm gà", localized.dishName());
+        assertEquals("Cơm", localized.ingredients().getFirst().name());
+
+        when(provider.localizeEatingOutDraft(anyString(), anyString())).thenReturn(
+                new EatingOutDraftLocalization("Tên sai",
+                        List.of(new EatingOutDraftLocalization.Ingredient("unknown", "Bịa")), 8));
+        var fallback = orchestrator.localizeEatingOutDraft(UUID.randomUUID(), "Chicken rice", original);
+
+        assertEquals("Chicken rice", fallback.dishName());
+        assertEquals(original, fallback.ingredients());
+        var captured = ArgumentCaptor.forClass(AiGenerationLog.class);
+        verify(logs, times(2)).save(captured.capture());
+        assertEquals("AVAILABLE", captured.getAllValues().get(0).getStatus());
+        assertEquals("UNAVAILABLE", captured.getAllValues().get(1).getStatus());
+        assertEquals("INVALID_OUTPUT", captured.getAllValues().get(1).getFailureCode());
     }
 }

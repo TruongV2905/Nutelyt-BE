@@ -1,4 +1,5 @@
 package com.nqt.nutelyt_be.service.implement;
+import com.nqt.nutelyt_be.constant.NutrientCodes;
 import com.nqt.nutelyt_be.constant.NutrientComparison;
 import com.nqt.nutelyt_be.repository.NutrientRuleRepository;
 import com.nqt.nutelyt_be.entity.RecipeIngredient;
@@ -27,6 +28,11 @@ public class NutrientLimitRule implements IHealthRule {
             coveredConditions.addAll(rule.getConditionCodes());
             coveredGoal |= user.goalCode() != null && rule.getGoalCodes().contains(user.goalCode());
             NutrientValue value = nutrients.get(rule.getNutrientCode());
+            String canonicalCode = NutrientCodes.canonical(rule.getNutrientCode());
+            if ((value == null || value.amount() == null) && !canonicalCode.equals(rule.getNutrientCode())) {
+                NutrientValue canonicalValue = nutrients.get(canonicalCode);
+                if (canonicalValue != null && canonicalValue.amount() != null) value = canonicalValue;
+            }
             if (value == null || value.amount() == null || !rule.getUnit().equals(value.unit())) {
                 complete = false;
                 result.add(new AssessmentResponse.Observation(rule.getCode() + "_UNKNOWN", "UNKNOWN",

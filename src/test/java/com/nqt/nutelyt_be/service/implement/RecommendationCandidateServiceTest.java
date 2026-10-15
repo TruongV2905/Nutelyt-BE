@@ -79,7 +79,7 @@ class RecommendationCandidateServiceTest {
     }
 
     @Test
-    void incompleteSafetyIsExcludedWhenTheProfileHasAllergies() {
+    void incompleteSafetyRemainsVisibleForConfirmationWhenThereIsNoKnownConflict() {
         Recipe recipe = recipe("Unknown ingredients");
         var allergic = new UserNutritionContext(null, null, Set.of(), Set.of(UUID.randomUUID()), Set.of(), Set.of(), true);
         when(recipes.findAll(org.mockito.ArgumentMatchers.<Specification<Recipe>>any(), any(Pageable.class)))
@@ -87,6 +87,17 @@ class RecommendationCandidateServiceTest {
         when(data.context(userId)).thenReturn(allergic);
         when(data.prepareRecommendationRecipes(List.of(recipe), allergic))
                 .thenReturn(List.of(prepared(recipe, List.of(), null, false, false)));
+
+        var result = service.select(userId, automatic());
+
+        assertEquals(1, result.candidates().size());
+        assertFalse(result.candidates().getFirst().assessment().safetyComplete());
+    }
+
+    @Test
+    void knownSafetyConflictIsStillExcluded() {
+        Recipe recipe = recipe("Known conflict");
+        prepare(List.of(prepared(recipe, List.of(), 20, true, false)));
 
         assertTrue(service.select(userId, automatic()).candidates().isEmpty());
     }
