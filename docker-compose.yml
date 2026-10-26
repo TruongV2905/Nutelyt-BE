@@ -7,8 +7,6 @@ services:
       MYSQL_ROOT_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD must be set in .env}
       MYSQL_ROOT_HOST: "%"
       TZ: Asia/Ho_Chi_Minh
-    ports:
-      - "${DB_PORT:-3306}:3306"
     volumes:
       - mysql-data:/var/lib/mysql
     healthcheck:
@@ -30,8 +28,6 @@ services:
     environment:
       REDIS_PASSWORD: ${REDIS_PASSWORD:-}
       TZ: Asia/Ho_Chi_Minh
-    ports:
-      - "${REDIS_PORT:-6379}:6379"
     volumes:
       - redis-data:/data
     healthcheck:
@@ -41,10 +37,12 @@ services:
       retries: 10
 
   backend:
+    image: nutelyt-backend:local
     build:
       context: .
       dockerfile: Dockerfile
     restart: unless-stopped
+    init: true
     env_file:
       - .env
     environment:
@@ -65,6 +63,9 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+    stop_grace_period: 30s
+    security_opt:
+      - no-new-privileges:true
 
 volumes:
   mysql-data:

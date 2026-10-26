@@ -5,14 +5,16 @@ WORKDIR /workspace
 COPY pom.xml ./
 RUN mvn -B -ntp dependency:go-offline
 
-COPY src ./src
+# The production image only needs application sources. Keeping tests out of this
+# stage also prevents Docker packaging from depending on test compilation.
+COPY src/main ./src/main
 RUN mvn -B -ntp package -DskipTests
 
-FROM eclipse-temurin:21-jre
+FROM eclipse-temurin:21-jre-alpine
 
 WORKDIR /app
 
-RUN groupadd --system spring && useradd --system --gid spring spring
+RUN addgroup -S spring && adduser -S spring -G spring
 
 COPY --from=build --chown=spring:spring /workspace/target/be.jar ./app.jar
 

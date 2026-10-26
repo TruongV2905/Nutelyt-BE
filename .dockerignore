@@ -1,4 +1,6 @@
 .git
+.gitattributes
+.gitignore
 .idea
 .vscode
 target
@@ -7,3 +9,7 @@ target
 *.log
 docs
 data
+src/test
+deploy.sh
+docker-compose.yml
+README.md
